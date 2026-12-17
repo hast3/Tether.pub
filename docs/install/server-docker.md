@@ -14,7 +14,7 @@ The server is the one computer that shows the dashboard. Install it once. Machin
 
 **1. Get the code.**
 
-    git clone https://github.com/hast3/Tether.git
+    git clone https://github.com/hast3/Tether.pub.git Tether
     cd Tether
 
 You should see `Cloning into 'Tether'...` and end up in a folder holding `docker-compose.yml`. (If the repository is private, sign in to GitHub on this computer first.)

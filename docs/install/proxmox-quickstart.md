@@ -12,7 +12,7 @@ An LXC container works too (Debian 12 template, **Nesting** ticked under Options
 ## 2. Install Docker and get Tether (SSH into the new VM)
     sudo apt update && sudo apt install -y git curl
     curl -fsSL https://get.docker.com | sudo sh
-    git clone https://github.com/hast3/Tether.git
+    git clone https://github.com/hast3/Tether.pub.git Tether
     cd Tether
     cp .env.example .env
     nano .env
