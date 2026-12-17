@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" alt="Tether" width="96"></p>
+
 # Tether
 
 A simple dashboard that shows all your computers and virtual machines on one web page, with live numbers and a way to run a command on any of them.
