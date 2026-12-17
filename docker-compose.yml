@@ -1,0 +1,10 @@
+services:
+  tether:
+    build: .
+    container_name: tether
+    restart: always
+    env_file: .env
+    ports:
+      - "${PORT:-8080}:${PORT:-8080}"
+    volumes:
+      - ./data:/data

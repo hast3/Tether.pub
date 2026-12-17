@@ -1,0 +1,111 @@
+"use strict";
+// Top menu: a button in the header opens a drawer from the right.
+// Pages: Machines, Audit log, API tokens. Preferences: Themes, Credentials, Settings, Change password.
+
+// Placeholder page names, the one place to rename them. Not built yet: storage, backups, patching, map.
+const NAV = { overview: "Overview", machines: "Machines", storage: "Storage", hosts: "Hosts", backups: "Backups", patching: "Patching", map: "Map" };
+const MENU = [
+  ["PAGES"],
+  ["overview", NAV.overview, "overview", () => go("overview")],
+  ["machines", NAV.machines, "machines", () => go("machines")],
+  ["alerts", "Alerts", "bell", () => go("alerts")],
+  ["scripts", "Scripts", "terminal", () => go("scripts")],
+  ["automations", "Automations", "update", () => go("automations")],
+  ["kb", "Knowledge", "history", () => go("kb")],
+  ["hypervisors", NAV.hosts, "vm", () => go("hypervisors")],
+  ["storage", NAV.storage, "nas", () => go("storage")],
+  ["audit", "Audit log", "audit", () => go("audit")],
+  ["tokens", "API tokens", "tokens", () => go("tokens")],
+  ["PREFERENCES"],
+  ["themes", "Themes", "themes", () => openThemes()],
+  ["credentials", "Credentials", "key", () => go("credentials")],
+  ["settings", "Settings", "settings", () => go("settings")],
+  ["password", "Change password", "password", () => go("password")],
+  ["ACCOUNT"],
+  ["logout", "Sign out", "logout", async () => { await api("api/logout", {}); showLogin(); }],
+];
+const menuOpen = on => document.body.classList.toggle("hmenu", on);
+
+function setNav(active) {
+  app.className = ""; // a page may widen itself (the Overview)
+  const drawer = document.getElementById("hmore");
+  drawer.replaceChildren(...MENU.map(([id, label, icon, fn]) => fn
+    ? h("button", { class: id === active ? "on" : "", onclick: () => { menuOpen(false); fn(); } }, ic(icon, 18), label)
+    : h("div", { class: "dsec" }, id)));
+  nav.replaceChildren(h("button", { id: "moreBtn", class: "link lbl", "aria-label": "Menu", "aria-expanded": "false", onclick: e => { e.stopPropagation(); menuOpen(!document.body.classList.contains("hmenu")); } }, ic("menu", 22)));
+}
+document.getElementById("hscrim").onclick = () => menuOpen(false);
+addEventListener("keydown", e => { if (e.key === "Escape") menuOpen(false); });
+
+function openThemes() {
+  const cur = document.documentElement.dataset.theme || "auto";
+  const dlg = h("dialog", {}, h("div", { class: "bar-row" }, h("strong", {}, "Themes"), h("button", { class: "link", onclick: () => dlg.close() }, "Close")),
+    h("div", { class: "mute" }, "Your choice is remembered on this device."), h("div", { class: "tgrid" }));
+  const grid = dlg.querySelector(".tgrid");
+  const draw = () => {
+    const now = document.documentElement.dataset.theme || "auto";
+    grid.replaceChildren(...THEMES.map(([id, name, sub]) => {
+      const b = h("button", { class: "tcard" + (id === now ? " sel" : ""), "data-theme": id === "auto" ? "" : id, onclick: () => { applyTheme(id); draw(); } },
+        h("span", { class: "tprev" }, h("span", { class: "tb" }), h("span", { class: "tb y" })), h("span", {}, h("span", { class: "tn" }, name), h("br"), h("span", { class: "td" }, sub)));
+      if (id === "auto") b.removeAttribute("data-theme");
+      return b;
+    }));
+  };
+  draw(); dlg.onclose = () => dlg.remove(); document.body.append(dlg); dlg.showModal();
+}
+
+// ---- Credentials: names and "set / not set" only. A value is never sent back to the page. ----
+async function showCredentials(preset) { // preset: machine id, from the Credentials button on a machine page
+  setNav("credentials"); clearInterval(timer);
+  const groups = h("div"), err = h("div", { class: "err" }), ok = h("div", { class: "mute" });
+  const where = h("select", {}), name = h("input", { list: "credNames", placeholder: "login, ssh, remote-desktop or your own name", maxlength: "40" }),
+    user = h("input", { autocomplete: "off", placeholder: "Username (optional)" }), secret = h("input", { type: "password", autocomplete: "new-password", placeholder: "Password or key" });
+  const names = h("datalist", { id: "credNames" }, ...["login", "ssh", "remote-desktop", "telegram-bot-token"].map(n => h("option", { value: n })));
+  async function load() {
+    const gs = await api("api/credentials"), keep = where.value || preset;
+    where.replaceChildren(...gs.map(g => h("option", { value: g.machine }, g.name))); if (keep) where.value = keep;
+    groups.replaceChildren(...gs.map(g => h("div", { class: "card", style: "margin-bottom:12px" }, h("strong", {}, g.name),
+      h("table", {}, ...g.items.map(i => h("tr", {}, h("td", {}, i.name), h("td", {}, h("span", { class: "pill " + (i.set ? "ok" : "") }, i.set ? "set" : "not set")), h("td", { class: "mute" }, i.set ? "saved " + when(i.updated) : ""),
+        h("td", {}, i.set ? h("button", { class: "link", onclick: async () => { if (confirm(`Delete "${i.name}" for ${g.name}?`)) { await api("api/credentials/delete", { machine: g.machine, name: i.name }); load(); } } }, "Delete") : null)))))));
+  }
+  const form = h("form", { class: "card", style: "margin-bottom:12px" }, h("strong", {}, "Save a credential"),
+    h("p", { class: "mute" }, "Saved encrypted on the server. Once saved it is never shown again, not even to you: to change it, save a new one over it."),
+    h("label", {}, "Where"), where, h("label", {}, "Name"), name, names, h("label", {}, "Username"), user, h("label", {}, "Secret"), secret, err, ok, h("button", { class: "primary", type: "submit" }, "Save"));
+  form.onsubmit = async ev => {
+    ev.preventDefault(); err.textContent = ok.textContent = "";
+    try { await api("api/credentials", { machine: where.value, name: name.value, username: user.value, secret: secret.value }); secret.value = user.value = ""; ok.textContent = "Saved."; load(); }
+    catch (e) { err.textContent = e.message; }
+  };
+  app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Credentials")), form, groups);
+  load();
+}
+
+// ---- Settings: alert limits, history kept, Telegram target ----
+async function showSettings() {
+  setNav("settings"); clearInterval(timer);
+  const s = await api("api/settings"), err = h("div", { class: "err" }), ok = h("div", { class: "mute" });
+  const field = (k, label, help, type = "text") => { const i = h("input", { type, value: s[k] }); i.dataset.k = k; return [h("label", {}, label), i, h("div", { class: "mute", style: "margin:-8px 0 12px" }, help)]; };
+  const tok = h("input", { type: "password", autocomplete: "new-password", placeholder: s.telegramToken ? "Saved. Type a new one to replace it" : "Bot token from @BotFather" });
+  const form = h("form", { class: "card" },
+    ...field("offline_min", "Alert when offline for (minutes)", "Machine has not reported in for this long.", "number"),
+    ...field("disk_pct", "Alert when a disk is this full (%)", "50 to 100.", "number"),
+    ...field("backup_max_hours", "Alert when the newest backup file is older than (hours)", "Applies to folders on each machine's Backups tab.", "number"),
+    ...field("agent_old_days", "Alert when an agent is out of date for (days)", "1 to 90. Agents update themselves; this catches one that cannot.", "number"),
+    ...field("retention_days", "Keep history for (days)", "One sample a minute per machine; older ones are deleted.", "number"),
+    ...field("exec_block", "Never run commands on these machines", "Machine names, comma separated (for example a game server or a router). Commands are refused there."),
+    h("hr"), h("div", { style: "margin-bottom:8px" }, h("strong", {}, "Telegram alerts")),
+    ...field("telegram_chat", "Chat ID to send alerts to", "Message your bot once, then use its chat id."),
+    h("label", {}, "Bot token " + (s.telegramToken ? "(set)" : "(not set)")), tok, h("div", { class: "mute", style: "margin:-8px 0 12px" }, "Stored encrypted and never shown again."),
+    err, ok, h("div", { class: "row" }, h("button", { class: "primary", type: "submit" }, "Save settings"), h("button", { type: "button", id: "testAlert" }, "Send a test message")));
+  form.onsubmit = async ev => {
+    ev.preventDefault(); err.textContent = ok.textContent = "";
+    const body = {}; form.querySelectorAll("input[data-k]").forEach(i => { body[i.dataset.k] = i.value; });
+    try {
+      await api("api/settings", body);
+      if (tok.value) { await api("api/credentials", { machine: "global", name: "telegram-bot-token", username: "", secret: tok.value }); tok.value = ""; tok.placeholder = "Saved. Type a new one to replace it"; }
+      ok.textContent = "Saved.";
+    } catch (e) { err.textContent = e.message; }
+  };
+  form.querySelector("#testAlert").onclick = async () => { err.textContent = ok.textContent = ""; try { ok.textContent = "Test message: " + (await api("api/alerts/test", {})).result; } catch (e) { err.textContent = e.message; } };
+  app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Settings")), form);
+}
