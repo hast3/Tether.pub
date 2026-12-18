@@ -66,7 +66,7 @@ function channelsCard(d, reload) {
       try { r = (await api(`api/channels/${c.id}/test`, {})).result; } catch (e) { r = "failed: " + e.message; }
       const ok = r === "sent";
       res.className = ok ? "" : "err"; res.style.color = ok ? "var(--ok)" : "";
-      res.textContent = ok ? "Passed: the test message was sent. Check that it arrived." : "Failed: " + r.replace(/^failed: ?/, "").replace(/.+$/, "") + ". " + failTip(r);
+      res.textContent = ok ? "Passed: the test message was sent. Check that it arrived." : "Failed: " + r.replace(/^failed: ?/, "").replace(/\.+$/, "") + ". " + failTip(r);
     };
     return h("div", { class: "row", style: "justify-content:space-between;padding:6px 0;flex-wrap:wrap;gap:6px" },
       h("span", {}, h("strong", {}, c.name), " ", h("span", { class: "mute" }, CHTYPES[c.type].label + (c.secret ? " (" + c.secret + ")" : ""))),
