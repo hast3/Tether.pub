@@ -72,6 +72,7 @@ func checkPatches() *proto.Patches {
 			p.Reboot = p.Reboot || command(ctx, "needs-restarting", "-r").Run() != nil // exit 1 = a restart is needed
 		}
 	}
+	p.Users = loggedInUsers(ctx)
 	for _, u := range p.Updates {
 		p.Pending++
 		if u.Security {
@@ -88,6 +89,34 @@ func sendPatches(send func(proto.Msg) error) {
 	if p := checkPatches(); p != nil {
 		send(proto.Msg{Type: "patches", Patches: p})
 	}
+}
+
+// loggedInUsers counts interactive sessions (Windows: console and RDP via quser; Linux: who). nil = could not tell.
+func loggedInUsers(ctx context.Context) *int {
+	name := "who"
+	if runtime.GOOS == "windows" {
+		name = "quser"
+	}
+	out, err := exec.CommandContext(ctx, name).Output()
+	if _, isExit := err.(*exec.ExitError); err != nil && !(isExit && len(strings.TrimSpace(string(out))) == 0) {
+		return nil // quser exits 1 with nothing on stdout when nobody is logged in
+	}
+	n := countUsers(string(out), runtime.GOOS == "windows")
+	return &n
+}
+
+// countUsers: one line per session; quser has a header line first.
+func countUsers(out string, header bool) int {
+	n := 0
+	for _, l := range strings.Split(out, "\n") {
+		if strings.TrimSpace(l) != "" {
+			n++
+		}
+	}
+	if header && n > 0 {
+		n--
+	}
+	return n
 }
 
 func short(s string, n int) string {

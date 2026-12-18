@@ -204,6 +204,13 @@ func (s *Server) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 			s.audit("agent", "agent.migrate", id+": "+short(m.Note, 200), "")
 		case m.Type == "backup":
 			s.storeBackups(id, m.Backup)
+		case m.Type == "storage" && m.Storage != nil:
+			if ch := s.stWait[id]; ch != nil {
+				select { // the poll waiting for this host; never blocks the reader
+				case ch <- m:
+				default:
+				}
+			}
 		case m.Type == "patches" && m.Patches != nil:
 			s.storePatches(id, m.Patches)
 		}

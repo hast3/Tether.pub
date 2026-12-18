@@ -8,7 +8,7 @@ The **agent** is a small program that runs on a machine you want to watch. It ca
 - A running Tether server and an install command from the dashboard: [first sign-in and enrol token](first-sign-in.md). Click **Linux: show install command**.
 - A Linux machine with **systemd** (Ubuntu, Debian, Fedora, Rocky and so on) on a **64-bit CPU**: Intel/AMD (`uname -m` prints `x86_64`) or 64-bit ARM such as a Raspberry Pi 4/5 with a 64-bit OS (`aarch64`). The install script picks the right one. 32-bit ARM (`armv7l`) is not supported.
 - `curl` and `sha256sum` (both ship with almost every distribution; check with `curl --version`).
-- Root access. Commands below show `sudo`; if you are already root (a fresh Debian has no `sudo`), leave it out. The installer adds `sudo` itself if it is missing.
+- Root access (`sudo`).
 - The machine can open the server's address in a browser or `curl http://<server>:<port>/api/version` (prints `{"version":"..."}`).
 
 ## Steps

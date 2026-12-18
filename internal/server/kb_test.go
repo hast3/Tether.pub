@@ -12,3 +12,11 @@ func TestSecretLike(t *testing.T) {
 		t.Fatal("plain note flagged")
 	}
 }
+
+func TestInfoQuestionsPassSecretScan(t *testing.T) {
+	for _, q := range kbInfoQ {
+		if secretLike.MatchString(q) {
+			t.Fatalf("question %q would trip the secret scan", q)
+		}
+	}
+}

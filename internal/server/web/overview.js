@@ -10,9 +10,10 @@ const OV_WORD = { ok: "OK", warn: "Warning", bad: "Problem", unknown: "Checking"
 
 // Cards without a saved place go in rows by kind: hosts on top, then machines, VMs, then storage.
 function ovAutoPlace(nodes, saved) {
-  const next = { host: 0, machine: 0, vm: 0, storage: 0 }, base = { host: 20, machine: 170, vm: 0, storage: 0 };
+  const next = { host: 0, machine: 0, vm: 0, storage: 0, network: 0 }, base = { host: 20, machine: 170, vm: 0, storage: 0, network: 0 };
   base.vm = base.machine + Math.ceil(nodes.filter(n => n.kind === "machine").length / 4) * 150 + 20;
   base.storage = base.vm + Math.ceil(nodes.filter(n => n.kind === "vm").length / 4) * 150 + 20;
+  base.network = base.storage + Math.ceil(nodes.filter(n => n.kind === "storage").length / 4) * 150 + 20;
   const pos = {}, taken = nodes.filter(n => saved[n.id]).map(n => saved[n.id]);
   const hit = p => taken.some(t => Math.abs(t.x - p.x) < OV_W && Math.abs(t.y - p.y) < OV_H);
   for (const n of nodes) {
@@ -60,6 +61,11 @@ function ovMetrics(n, now) {
     if (d.err) issues.push({ sev: "bad", text: "Cannot reach it" });
     for (const x of vs) { const p = ovPct(x.used, x.total); if (p >= 80) issues.push({ sev: p >= 90 ? "bad" : "warn", text: `${x.name} ${Math.round(p)}% full` }); }
     for (const x of [...(d.pools || []), ...(d.volumes || []), ...(d.disks || [])]) if (x.health === "bad" || x.health === "warn") issues.push({ sev: x.health, text: `${x.name}: ${x.detail || x.health}` });
+  } else if (n.kind === "network") {
+    const d = n.d || {}, ds = d.devices || [];
+    if (d.err) issues.push({ sev: "bad", text: "Cannot reach it" });
+    for (const x of ds) if (x.health === "bad" || x.health === "warn") issues.push({ sev: x.health, text: `${x.name}: ${x.detail || x.health}` });
+    for (const x of d.wan || []) if (!x.up) issues.push({ sev: "bad", text: `Internet ${x.name} is down` });
   } else if (n.kind === "host") {
     const hs = ((n.d && n.d.hosts) || []).filter(x => x.memTotalMB);
     if (hs.length) { add("CPU", hs.reduce((a, x) => a + x.cpuPct, 0) / hs.length); add("MEM", ovPct(hs.reduce((a, x) => a + x.memUsedMB, 0), hs.reduce((a, x) => a + x.memTotalMB, 0))); }
@@ -73,10 +79,11 @@ function ovMetrics(n, now) {
 }
 // The whole-site summary: totals, health, patching, backups, and the problem list (worst first). unplaced = cards with no saved place.
 function ovSummary(list, now, saved) {
-  const S = { machines: { on: 0, off: 0, rest: 0 }, hosts: 0, vms: { run: 0, stop: 0 }, cap: { cpu: [], memUsed: 0, memTotal: 0, diskUsed: 0, diskTotal: 0 }, health: { ok: 0, warn: 0, bad: 0 }, upd: { n: 0, sec: 0 }, bk: { ok: 0, bad: 0, oldest: null }, attention: [], unplaced: [], st: { n: 0, used: 0, total: 0 } };
+  const S = { machines: { on: 0, off: 0, rest: 0 }, hosts: 0, vms: { run: 0, stop: 0 }, cap: { cpu: [], memUsed: 0, memTotal: 0, diskUsed: 0, diskTotal: 0 }, health: { ok: 0, warn: 0, bad: 0 }, upd: { n: 0, sec: 0 }, bk: { ok: 0, bad: 0, oldest: null }, attention: [], unplaced: [], st: { n: 0, used: 0, total: 0 }, nw: 0 };
   for (const n of list) {
     const mx = n.mx; S.health[n.status] !== undefined && S.health[n.status]++;
     if (n.kind === "storage") { S.st.n++; if (mx.cap) { S.st.used += mx.cap.used; S.st.total += mx.cap.total; } }
+    else if (n.kind === "network") S.nw++;
     else if (n.kind === "host") S.hosts++;
     else if (n.kind === "vm") S.vms[n.v.power === "on" ? "run" : "stop"]++;
     else {
@@ -100,12 +107,12 @@ if (typeof module !== "undefined") module.exports = { ovAutoPlace, ovMetrics, ov
 async function showOverview() {
   setNav("overview"); clearInterval(timer); app.className = "wide";
   const err = h("div", { class: "err" });
-  let layout, me, machines = [], hvs = [], sts = [], stData = {}, vmmap = {}, hvData = {}, pos = {}, saved = {}, savedZ = [], zs = [], z = 1, editing = false, openId = null, list = [], unplaced = new Set(), sumOpen = localStorage.getItem("ovsum") ? localStorage.getItem("ovsum") === "1" : innerWidth > 700;
-  try { [layout, me, machines, hvs, sts] = await Promise.all([api("api/overview"), api("api/me"), getMachines(), api("api/hypervisors"), api("api/storage")]); }
+  let layout, me, machines = [], hvs = [], sts = [], nws = [], stData = {}, nwData = {}, vmmap = {}, hvData = {}, pos = {}, saved = {}, savedZ = [], zs = [], z = 1, editing = false, openId = null, list = [], unplaced = new Set(), sumOpen = localStorage.getItem("ovsum") ? localStorage.getItem("ovsum") === "1" : innerWidth > 700;
+  try { [layout, me, machines, hvs, sts, nws] = await Promise.all([api("api/overview"), api("api/me"), getMachines(), api("api/hypervisors"), api("api/storage"), api("api/network")]); }
   catch (e) { return app.replaceChildren(h("div", { class: "err" }, e.message)); }
   saved = (layout && layout.nodes) || {}; savedZ = (layout && layout.zones) || [];
   const canEdit = me.role !== "viewer";
-  const kindWord = n => n.kind === "machine" ? "Machine" : n.kind === "host" ? "Host" : n.kind === "storage" ? "Storage" : "VM";
+  const kindWord = n => n.kind === "machine" ? "Machine" : n.kind === "host" ? "Host" : n.kind === "storage" ? "Storage" : n.kind === "network" ? "Network" : "VM";
 
   const nodes = () => {
     const out = [], hosted = new Set();
@@ -127,6 +134,10 @@ async function showOverview() {
       const d = stData[c.id], st = !d ? "unknown" : d.err ? "bad" : d.res.overall;
       out.push({ id: "s:" + c.id, kind: "storage", name: c.name, c, d: d && (d.err ? { err: d.err } : d.res), status: st, word: d && d.err ? "Unreachable" : OV_WORD[st] });
     }
+    for (const c of nws) { // a router, firewall or controller: UniFi, OPNsense
+      const d = nwData[c.id], st = !d ? "unknown" : d.err ? "bad" : nwOverall(d.res);
+      out.push({ id: "n:" + c.id, kind: "network", name: c.name, c, d: d && (d.err ? { err: d.err } : d.res), status: st, word: d && d.err ? "Unreachable" : OV_WORD[st] });
+    }
     const now = Date.now() / 1000;
     for (const n of out) { // fold each card's problems into its status; a card that was fine takes its worst problem as its word
       n.mx = ovMetrics(n, now);
@@ -144,6 +155,7 @@ async function showOverview() {
   function fact(n) {
     if (n.kind === "machine") return n.m.online ? `${(n.m.hello || {}).os || n.m.os} · CPU ${Math.round((n.m.stats || {}).cpu || 0)}%` : "Last seen " + (n.m.lastSeen ? when(n.m.lastSeen) : "never");
     if (n.kind === "storage") return n.mx.cap && n.mx.cap.total ? Math.round(n.mx.cap.used * 100 / n.mx.cap.total) + "% used" : n.d ? n.d.err ? "Cannot reach it" : "no capacity reported" : n.c.type;
+    if (n.kind === "network") return n.d ? n.d.err ? "Cannot reach it" : nwSummary(n.d).split(" · ").slice(0, 2).join(" · ") : n.c.type;
     if (n.kind === "host") return n.d ? n.d.err ? "Cannot reach it" : nVMs(n.d) : n.c.type;
     return `${n.v.cpus || "?"} CPU · ${memGB(n.v.memTotalMB) || "? GB"}`;
   }
@@ -151,7 +163,7 @@ async function showOverview() {
   function card(n) {
     const mx = n.mx, isNew = unplaced.has(n.id);
     const c = h("div", { class: "ovnode s-" + n.status + (n.id === openId ? " sel" : ""), tabindex: "0", role: "button", "data-id": n.id, "aria-label": `${n.name}, ${kindWord(n)}, ${n.word}`, title: fact(n) },
-      h("div", { class: "ovname" }, n.kind === "machine" ? kindIcon(n.m, 16) : ic(n.kind === "host" ? "server" : n.kind === "storage" ? "nas" : "vm", 16), h("span", {}, n.name), isNew ? h("b", { class: "ovnew" }, "New") : null),
+      h("div", { class: "ovname" }, n.kind === "machine" ? kindIcon(n.m, 16) : ic(n.kind === "host" ? "server" : n.kind === "storage" ? "nas" : n.kind === "network" ? "server" : "vm", 16), h("span", {}, n.name), isNew ? h("b", { class: "ovnew" }, "New") : null),
       h("div", { class: "ovstat" }, h("i", { class: "ovdot" }), h("span", {}, n.word), h("em", {}, kindWord(n))),
       h("div", { class: "ovbars" }, ...(mx.bars.length ? mx.bars.map(([l, p]) => ovBar(l, p)) : [h("div", { class: "mute ovfact" }, fact(n))])),
       h("div", { class: "mute ovfoot" }, h("span", {}, ovIP(n) || (mx.bars.length ? fact(n) : "")),
@@ -249,6 +261,7 @@ async function showOverview() {
         tile("", "Hosts and VMs", plural(S.hosts, "host"), `${S.vms.run} VMs running · ${S.vms.stop} stopped`),
         tile(S.upd.n ? "s-warn" : "", "Updates", S.upd.n, S.upd.n ? `machines waiting${S.upd.sec ? " · " + S.upd.sec + " security" : ""}` : "all up to date"),
         tile(S.st.n && S.attention.some(a => a.id[0] === "s") ? "s-warn" : "", "Storage", S.st.n ? (S.st.total ? Math.round(S.st.used * 100 / S.st.total) + "% used" : "-") : "none", S.st.n ? plural(S.st.n, "NAS") + (S.attention.some(a => a.id[0] === "s") ? " · needs attention" : " · healthy") : "none connected"),
+        tile(S.nw && S.attention.some(a => a.id[0] === "n") ? "s-warn" : "", NAV.network, S.nw ? plural(S.nw, "source") : "none", S.nw ? (S.attention.some(a => a.id[0] === "n") ? "needs attention" : "healthy") : "none connected"),
         tile(S.bk.bad ? "s-bad" : "", "Backups", `${S.bk.ok} ok`, S.bk.ok + S.bk.bad ? `${S.bk.bad} stale or failed` + (S.bk.oldest !== null ? ` · oldest ok ${age(S.bk.oldest)}` : "") : "none watched")),
       h("button", { class: "link ovtog", "aria-expanded": String(sumOpen), onclick: () => { sumOpen = !sumOpen; localStorage.setItem("ovsum", sumOpen ? "1" : "0"); draw(); } }, (sumOpen ? "Hide" : "Show") + " details" + (S.attention.length ? ` (${S.attention.length} need attention)` : "")),
       ...(sumOpen ? [h("div", { class: "ovmore" },
@@ -308,6 +321,12 @@ async function showOverview() {
       rows = [["Status", n.word], ["IP address", ovIP(n)], ["Type", n.c.type], ["Address", n.c.host], ["VMs on", n.d && !n.d.err ? nVMs(n.d) : ""], ["Problem", n.d && n.d.err]];
       for (const x of (n.d && n.d.hosts) || []) rows.push([x.name, `${OV_WORD[x.health] || x.health}${x.detail ? " · " + x.detail : ""}${x.memTotalMB ? ` · CPU ${Math.round(x.cpuPct)}%, memory ${memGB(x.memUsedMB)} of ${memGB(x.memTotalMB)}` : ""}`]);
       acts.push(h("button", { class: "primary", onclick: () => go("hypervisors") }, "Open Hosts page"));
+    } else if (n.kind === "network") {
+      const d = n.d || {};
+      rows = [["Status", n.word], ["IP address", ovIP(n)], ["Type", n.c.type], ["Address", n.c.host], ["Summary", d.devices ? nwSummary(d) : ""], ["Problem", d.err]];
+      for (const x of d.wan || []) rows.push(["Internet " + x.name, `${x.up ? "up" : "DOWN"}${x.ip ? " · " + x.ip : ""}${x.latencyMs ? " · " + x.latencyMs + " ms" : ""}`]);
+      for (const x of d.devices || []) rows.push([x.name, `${nwWord[x.state] || x.state}${x.detail ? " · " + x.detail : ""}${x.firmware ? " · firmware " + x.firmware : ""}`]);
+      acts.push(h("button", { class: "primary", onclick: () => go("network") }, "Open Network page"));
     } else if (n.kind === "storage") {
       const d = n.d || {};
       rows = [["Status", n.word], ["IP address", ovIP(n)], ["Type", n.c.type], ["Address", n.c.host], ["Used", fact(n)], ["Problem", d.err]];
@@ -339,6 +358,7 @@ async function showOverview() {
   function loadHosts() {
     api("api/vm-map").then(m => { vmmap = m || {}; draw(); }).catch(() => {});
     for (const c of sts) api(`api/storage/${c.id}/data`).then(r => stData[c.id] = { res: { ...r, overall: stOverall(r) } }).catch(e => stData[c.id] = { err: e.message }).finally(draw);
+    for (const c of nws) api(`api/network/${c.id}/data`).then(r => nwData[c.id] = { res: r }).catch(e => nwData[c.id] = { err: e.message }).finally(draw);
     for (const c of hvs) api(`api/hypervisors/${c.id}/vms`).then(d => hvData[c.id] = d).catch(e => hvData[c.id] = { err: e.message, hosts: [], vms: [] }).finally(draw);
   }
   app.replaceChildren(bar, err, sumEl, h("div", { class: "ovwrap" }, scroller, panel));

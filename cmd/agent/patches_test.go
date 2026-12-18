@@ -40,3 +40,15 @@ func TestParsePacman(t *testing.T) {
 		t.Fatalf("%+v", us)
 	}
 }
+
+func TestCountUsers(t *testing.T) {
+	if n := countUsers(" USERNAME SESSIONNAME ID\n>alice console 1\n bob rdp-tcp#1 2\n", true); n != 2 {
+		t.Fatalf("quser: %d", n)
+	}
+	if n := countUsers("", true); n != 0 {
+		t.Fatalf("empty quser: %d", n)
+	}
+	if n := countUsers("alice pts/0 2026-12-17\n\n", false); n != 1 {
+		t.Fatalf("who: %d", n)
+	}
+}

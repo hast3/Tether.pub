@@ -14,6 +14,7 @@ type kbEntry struct {
 	ID       string `json:"id"`
 	Title    string `json:"title"`
 	Tags     string `json:"tags"`    // lower-case words, space separated
+	Category string `json:"category"` // one per entry; the list is these defaults plus whatever entries use
 	Machine  string `json:"machine"` // "" = global
 	Body     string `json:"body"`
 	Reviewed int64  `json:"reviewed"`
@@ -27,7 +28,7 @@ var secretLike = regexp.MustCompile(`(?i)password|passwd|token|secret|api[ _-]?k
 
 func (s *Server) handleKB(w http.ResponseWriter, r *http.Request) {
 	out := []kbEntry{}
-	q := `SELECT id,title,tags,machine,body,reviewed,author,updated FROM kb`
+	q := `SELECT id,title,tags,category,machine,body,reviewed,author,updated FROM kb`
 	args := []any{}
 	if m := r.URL.Query().Get("machine"); m != "" {
 		q += ` WHERE machine=?`
@@ -36,7 +37,7 @@ func (s *Server) handleKB(w http.ResponseWriter, r *http.Request) {
 	rows, _ := s.db.Query(q+` ORDER BY title`, args...)
 	for rows != nil && rows.Next() {
 		var e kbEntry
-		rows.Scan(&e.ID, &e.Title, &e.Tags, &e.Machine, &e.Body, &e.Reviewed, &e.Author, &e.Updated)
+		rows.Scan(&e.ID, &e.Title, &e.Tags, &e.Category, &e.Machine, &e.Body, &e.Reviewed, &e.Author, &e.Updated)
 		out = append(out, e)
 	}
 	if rows != nil {
@@ -52,8 +53,11 @@ func (s *Server) handleSaveKB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Title, in.Tags = strings.TrimSpace(in.Title), strings.ToLower(strings.Join(strings.Fields(in.Tags), " "))
+	if in.Category = strings.Join(strings.Fields(in.Category), " "); in.Category == "" {
+		in.Category = "How-to"
+	}
 	switch {
-	case in.Title == "" || len(in.Title) > 120 || len(in.Tags) > 200 || len(in.Body) > 20000 || !utf8.ValidString(in.Title+in.Tags+in.Body):
+	case in.Title == "" || len(in.Title) > 120 || len(in.Tags) > 200 || len(in.Category) > 30 || len(in.Body) > 20000 || !utf8.ValidString(in.Title+in.Tags+in.Category+in.Body):
 		http.Error(w, "need a title (max 120 characters); tags max 200, text max 20000", 400)
 		return
 	case !in.Confirm && secretLike.MatchString(in.Title+" "+in.Body):
@@ -64,9 +68,9 @@ func (s *Server) handleSaveKB(w http.ResponseWriter, r *http.Request) {
 	if id == "" {
 		id = randToken(6)
 	}
-	_, err := s.db.Exec(`INSERT INTO kb(id,title,tags,machine,body,reviewed,author,created,updated) VALUES(?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(id) DO UPDATE SET title=excluded.title,tags=excluded.tags,machine=excluded.machine,body=excluded.body,updated=excluded.updated`,
-		id, in.Title, in.Tags, in.Machine, in.Body, now(), user(r), now(), now())
+	_, err := s.db.Exec(`INSERT INTO kb(id,title,tags,category,machine,body,reviewed,author,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET title=excluded.title,tags=excluded.tags,category=excluded.category,machine=excluded.machine,body=excluded.body,updated=excluded.updated`,
+		id, in.Title, in.Tags, in.Category, in.Machine, in.Body, now(), user(r), now(), now())
 	if err != nil {
 		http.Error(w, "could not save", 500)
 		return

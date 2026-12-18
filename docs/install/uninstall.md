@@ -27,10 +27,10 @@ On the dashboard open the machine's card, scroll to the bottom and click **Revok
 ## Remove the server
 **Docker:**
 
-    cd Tether.pub
+    cd Tether
     docker compose down
 
-This stops and removes the container. Your `data/` folder and `.env` stay. To delete everything Tether stored (all machines, users, history; this cannot be undone): `sudo rm -rf data` and then delete the `Tether.pub` folder. Before deleting, make a backup if there is any chance you want it: [configuration.md](../configuration.md#back-up).
+This stops and removes the container. Your `data/` folder and `.env` stay. To delete everything Tether stored (all machines, users, history; this cannot be undone): `sudo rm -rf data` and then delete the `Tether` folder. Before deleting, make a backup if there is any chance you want it: [configuration.md](../configuration.md#back-up).
 
 **Without Docker:** stop the server (Ctrl+C, `sudo systemctl disable --now tether` and delete `/etc/systemd/system/tether.service`, or delete the Task Scheduler task), then delete the code folder and the data folder you chose.
 

@@ -149,6 +149,11 @@ func (s *Server) handleVMAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown action", 400)
 		return
 	}
+	if isRemote(r) && !remoteVMAction(kind) {
+		s.audit(user(r), "vm.refused", in.VM+" / "+kind+": LAN only", clientIP(r))
+		http.Error(w, "this VM action works only on the LAN", http.StatusForbidden)
+		return
+	}
 	if strings.HasPrefix(kind, "snap-") {
 		in.Name = strings.TrimSpace(in.Name)
 		if in.Name == "" || len(in.Name) > 80 {

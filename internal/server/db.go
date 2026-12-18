@@ -61,7 +61,17 @@ func openDB(path string) (*sql.DB, error) {
 	if _, err = db.Exec(schemaStorage); err != nil {
 		return db, err
 	}
+	if _, err = db.Exec(schemaNetwork); err != nil {
+		return db, err
+	}
+	db.Exec(schemaNetworkActions)
 	if _, err = db.Exec(schemaPatches); err != nil {
+		return db, err
+	}
+	if _, err = db.Exec(schemaUpdWin); err != nil {
+		return db, err
+	}
+	if _, err = db.Exec(schemaChannels); err != nil {
 		return db, err
 	}
 	if _, err = db.Exec(schemaGroups); err != nil {
@@ -77,6 +87,7 @@ func openDB(path string) (*sql.DB, error) {
 	db.Exec(`ALTER TABLE enroll_tokens ADD COLUMN uses INTEGER NOT NULL DEFAULT 0`)
 	db.Exec(`ALTER TABLE enroll_tokens ADD COLUMN label TEXT NOT NULL DEFAULT ''`)
 	db.Exec(`ALTER TABLE enroll_tokens ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0`)
+	db.Exec(`ALTER TABLE kb ADD COLUMN category TEXT NOT NULL DEFAULT 'How-to'`) // existing notes are all how-tos
 	return db, nil
 }
 

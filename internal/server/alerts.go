@@ -1,15 +1,11 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
-	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/hast3/tether/internal/proto"
 	"github.com/hast3/tether/internal/version"
@@ -214,12 +210,13 @@ func (s *Server) checkAlerts() {
 			s.raise(m.id, m.name, c, t)
 		}
 	}
+	s.checkWatches(t)
 	for _, c := range s.tokenConditions(t) { // not about one machine: filed under "global"
 		s.raise("global", "Tether", c, t)
 	}
 }
 
-// raise sends one Telegram message when a rule changes state (starts firing, or recovers) and logs it.
+// raise sends one message to the chosen channels when a rule changes state (starts firing, or recovers) and logs it.
 func (s *Server) raise(machine, name string, c cond, t int64) {
 	if !c.Known {
 		return
@@ -238,7 +235,7 @@ func (s *Server) raise(machine, name string, c cond, t int64) {
 	if !c.Firing {
 		msg = fmt.Sprintf("Tether: %s recovered - %s (%s)", name, c.Label, c.Detail)
 	}
-	s.db.Exec(`INSERT INTO alert_log(ts,machine,kind,msg,sent) VALUES(?,?,?,?,?)`, t, machine, c.Kind, msg, s.notifyFn(msg))
+	s.db.Exec(`INSERT INTO alert_log(ts,machine,kind,msg,sent) VALUES(?,?,?,?,?)`, t, machine, c.Kind, msg, s.notifyKind(machine, c.Kind, msg))
 }
 
 // tokenConditions: a batch install token that is 80% used or more (until it expires or is revoked).
@@ -283,8 +280,8 @@ func versionBefore(a, b string) bool {
 // handleAllAlerts: everything firing now across all machines, and the latest messages, for the Alerts page.
 func (s *Server) handleAllAlerts(w http.ResponseWriter, r *http.Request) {
 	firing, logs := []map[string]any{}, []map[string]any{}
-	rows, _ := s.db.Query(`SELECT a.machine,COALESCE(m.name,(SELECT name FROM storages WHERE 'st:'||id=a.machine),'Tether'),a.since,COALESCE((SELECT msg FROM alert_log l WHERE l.machine=a.machine AND l.kind=a.kind ORDER BY l.id DESC LIMIT 1),a.kind)
-		FROM alert_state a LEFT JOIN machines m ON m.id=a.machine WHERE a.firing=1 AND (a.machine='global' OR a.machine LIKE 'st:%' OR m.revoked=0) ORDER BY a.since DESC`)
+	rows, _ := s.db.Query(`SELECT a.machine,COALESCE(m.name,(SELECT name FROM storages WHERE 'st:'||id=a.machine),(SELECT name FROM networks WHERE 'nw:'||id=a.machine),'Tether'),a.since,COALESCE((SELECT msg FROM alert_log l WHERE l.machine=a.machine AND l.kind=a.kind ORDER BY l.id DESC LIMIT 1),a.kind)
+		FROM alert_state a LEFT JOIN machines m ON m.id=a.machine WHERE a.firing=1 AND (a.machine='global' OR a.machine LIKE 'st:%' OR a.machine LIKE 'nw:%' OR m.revoked=0) ORDER BY a.since DESC`)
 	for rows != nil && rows.Next() {
 		var mid, name, msg string
 		var since int64
@@ -307,41 +304,15 @@ func (s *Server) handleAllAlerts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"firing": firing, "log": logs})
 }
 
-// notifyFn sends text to the Telegram chat and returns "sent" or the reason it was not. Tests replace it.
-func (s *Server) notifyFn(text string) string {
-	if s.notify != nil {
-		return s.notify(text)
-	}
-	return s.telegram(text)
-}
-
-func (s *Server) telegram(text string) string {
-	chat := s.setting("telegram_chat")
-	_, tok, ok := s.credential("global", "telegram-bot-token")
-	if chat == "" || !ok { // fall back to the server .env, so no admin sign-in is needed to set it up
-		chat, tok = os.Getenv("TETHER_TELEGRAM_CHAT"), os.Getenv("TETHER_TELEGRAM_TOKEN")
-		ok = tok != ""
-	}
-	if chat == "" || !ok {
-		return "not sent: Telegram target not set up (Settings)"
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "POST", "https://api.telegram.org/bot"+tok+"/sendMessage", strings.NewReader(url.Values{"chat_id": {chat}, "text": {text}}.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "failed: " + short(strings.ReplaceAll(err.Error(), tok, "***"), 100)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return fmt.Sprintf("failed: Telegram said %d", resp.StatusCode)
-	}
-	return "sent"
-}
-
+// handleTestAlert sends one test message to every channel (each channel also has its own Test button).
 func (s *Server) handleTestAlert(w http.ResponseWriter, r *http.Request) {
-	res := s.notifyFn("Tether test message: alerts are working.")
+	msg := "Tether test message: alerts are working."
+	var res string
+	if s.notify != nil {
+		res = s.notify(msg)
+	} else {
+		res = s.sendTo(s.loadChannels(), msg)
+	}
 	s.audit(user(r), "alert.test", res, clientIP(r))
 	writeJSON(w, 200, map[string]string{"result": res})
 }

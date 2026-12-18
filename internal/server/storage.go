@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hast3/tether/internal/proto"
 	"github.com/hast3/tether/internal/storage"
 )
 
@@ -57,7 +58,49 @@ func (s *Server) stAll() []stConn {
 	return out
 }
 
-func (s *Server) handleStorages(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.stAll()) }
+func (s *Server) handleStorages(w http.ResponseWriter, r *http.Request) {
+	cs := s.stAll()
+	for i, c := range cs {
+		if c.Type == "agent" { // show the machine's name, not its id
+			s.db.QueryRow(`SELECT name FROM machines WHERE id=?`, c.Host).Scan(&cs[i].Host)
+		}
+	}
+	writeJSON(w, 200, cs)
+}
+
+// agentStorage asks the Tether agent on machine id for its storage report and waits for the answer.
+func (s *Server) agentStorage(ctx context.Context, id string) (storage.Result, error) {
+	s.stAgent.Lock()
+	defer s.stAgent.Unlock()
+	var name string
+	s.db.QueryRow(`SELECT name FROM machines WHERE id=?`, id).Scan(&name)
+	s.mu.Lock()
+	l := s.liveState[id]
+	if l == nil || l.send == nil {
+		s.mu.Unlock()
+		return storage.Result{}, fmt.Errorf("The agent on %s is offline", name)
+	}
+	ch := make(chan proto.Msg, 1)
+	if s.stWait == nil {
+		s.stWait = map[string]chan proto.Msg{}
+	}
+	s.stWait[id] = ch
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); delete(s.stWait, id); s.mu.Unlock() }()
+	if err := l.send(proto.Msg{Type: "storagecheck"}); err != nil {
+		return storage.Result{}, fmt.Errorf("The agent on %s is offline", name)
+	}
+	select {
+	case m := <-ch:
+		if m.Note != "" {
+			return storage.Result{}, fmt.Errorf("%s: %s", name, m.Note)
+		}
+		return *m.Storage, nil
+	case <-ctx.Done():
+	case <-time.After(25 * time.Second):
+	}
+	return storage.Result{}, fmt.Errorf("The agent on %s did not answer (is it an older version?)", name)
+}
 
 func (s *Server) handleSaveStorage(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -75,12 +118,23 @@ func (s *Server) handleSaveStorage(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case !known:
-		http.Error(w, "Type must be synology", 400)
+		http.Error(w, "Type must be synology, agent or snmp", 400)
 	case in.Name == "" || len(in.Name) > 60:
 		http.Error(w, "Name is required (up to 60 characters)", 400)
+	case in.Type == "agent": // a Linux host reporting through its agent: Host is the machine id, no login is stored
+		var n int
+		s.db.QueryRow(`SELECT COUNT(*) FROM machines WHERE id=? AND revoked=0`, in.Host).Scan(&n)
+		if n == 0 {
+			http.Error(w, "Pick one of your machines", 400)
+			return
+		}
+		id := randToken(6)
+		s.db.Exec(`INSERT INTO storages(id,name,type,host,insecure,created) VALUES(?,?,?,?,0,?)`, id, in.Name, in.Type, in.Host, now())
+		s.audit(user(r), "storage.add", in.Type+" / "+in.Name+" / "+in.Host, clientIP(r))
+		writeJSON(w, 200, map[string]string{"id": id})
 	case !hvHost.MatchString(in.Host):
 		http.Error(w, "Address: a name or address such as nas.example.org or 192.0.2.20:5001", 400)
-	case in.Username == "" || in.Secret == "" || len(in.Secret) > 500 || len(in.Username) > 200 || strings.ContainsAny(in.Secret+in.Username, "\r\n\x00"):
+	case (in.Username == "" && in.Type != "snmp") || in.Secret == "" || len(in.Secret) > 500 || len(in.Username) > 200 || strings.ContainsAny(in.Secret+in.Username, "\r\n\x00"):
 		http.Error(w, "Username and password are required, without line breaks", 400)
 	default:
 		id := randToken(6)
@@ -111,18 +165,23 @@ func (s *Server) handleDeleteStorage(w http.ResponseWriter, r *http.Request) {
 
 // stPoll asks the NAS now and remembers the answer.
 func (s *Server) stPoll(ctx context.Context, c stConn) (storage.Result, error) {
-	u, sec, ok := s.credential("st:"+c.ID, "login")
-	if !ok {
-		return storage.Result{}, fmt.Errorf("The saved login cannot be read. Delete this connection and add it again.")
-	}
-	newProvider := s.stNew
-	if newProvider == nil {
-		newProvider = storage.New
-	}
-	p, err := newProvider(storage.Config{Type: c.Type, Host: c.Host, User: u, Secret: sec, Insecure: c.Insecure})
 	var res storage.Result
-	if err == nil {
-		res, err = p.List(ctx)
+	var err error
+	if c.Type == "agent" {
+		res, err = s.agentStorage(ctx, c.Host)
+	} else {
+		u, sec, ok := s.credential("st:"+c.ID, "login")
+		if !ok {
+			return storage.Result{}, fmt.Errorf("The saved login cannot be read. Delete this connection and add it again.")
+		}
+		newProvider := s.stNew
+		if newProvider == nil {
+			newProvider = storage.New
+		}
+		var p storage.Provider
+		if p, err = newProvider(storage.Config{Type: c.Type, Host: c.Host, User: u, Secret: sec, Insecure: c.Insecure}); err == nil {
+			res, err = p.List(ctx)
+		}
 	}
 	snap := stSnap{res: res, at: now()}
 	if err != nil {

@@ -45,7 +45,7 @@ type Provider interface {
 	List(ctx context.Context) (Result, error)
 }
 
-var Types = []string{"proxmox", "esxi", "hyperv"}
+var Types = []string{"proxmox", "esxi", "hyperv", "snmp"}
 
 func New(c Config) (Provider, error) {
 	switch c.Type {
@@ -53,6 +53,8 @@ func New(c Config) (Provider, error) {
 		return &proxmox{c}, nil
 	case "esxi":
 		return &esxi{c}, nil
+	case "snmp":
+		return &snmpHost{c}, nil
 	case "hyperv":
 		return &hyperv{cfg: c, run: winrmRun}, nil
 	}

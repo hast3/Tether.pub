@@ -2,13 +2,19 @@
 
 Tether runs fine without any of these. Turn on only what you use.
 
-## Telegram alerts
-Alerts (machine offline, disk full, backup too old) go to one Telegram chat.
-1. In Telegram talk to `@BotFather`, `/newbot`, copy the bot token.
-2. Send your new bot any message, then open `https://api.telegram.org/bot<token>/getUpdates` and copy `"chat":{"id":...}`.
-3. Tether: Menu, Settings: **Chat ID to send alerts to** and **Bot token**. Save, then use the test button.
+## Notification channels
+Alerts go to the channels you add in Menu, Settings, **Notification channels**. Add as many as you like and press **Test** on each.
+- **Telegram**: chat id plus the bot token from `@BotFather` (message your bot once, then open `https://api.telegram.org/bot<token>/getUpdates` for the chat id).
+- **ntfy**: server address, topic, optional access token.
+- **Discord, Slack, Microsoft Teams**: the webhook address.
+- **Email**: SMTP server, port, connection (starttls, ssl or none), optional user and password, from and to.
+- **Webhook**: any address; gets a POST of `{"source":"tether","text":"...","time":...}`. Use it for SMS, Signal, Pushover and similar bridges.
 
-The token is stored encrypted and never shown again. Without signing in you can instead set `TETHER_TELEGRAM_TOKEN` and `TETHER_TELEGRAM_CHAT` in `.env`; the Settings page wins if both are set.
+Tokens, passwords and webhook addresses are stored encrypted and never shown again. **Which alerts go where** picks the channels per alert type (machine offline, disk space, service down, certificate expiry, everything else). A message goes out once when a problem starts and once when it is fixed.
+
+**Watched services and certificates** (same page): a host and port that should answer (two failed checks in a row alert), or a TLS certificate that should not expire within N days (default 14 and 3). Tether checks from the server, so any reachable host works.
+
+An existing single Telegram setup (Settings or the `TETHER_TELEGRAM_*` values in `.env`) is copied once into a channel named "Telegram" on upgrade.
 
 ## Veeam backup status
 If you run Veeam Backup & Replication (Community edition is fine), put a Tether agent on the Veeam server (its machine name must contain `veeam`). Tether then reads job results through that agent, read-only, and each machine's card and Backups tab show its newest restore point. Details: [veeam.md](veeam.md).

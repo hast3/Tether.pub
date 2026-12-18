@@ -5,38 +5,50 @@ const STALE_S = 365 * 86400;
 const kbStale = e => now_s() - e.reviewed > STALE_S;
 const now_s = () => Math.floor(Date.now() / 1000);
 
+const KB_CATS = ["VM", "App", "Network", "Backup", "Credentials", "How-to"]; // plus any category already in use
+// Same questions as kbInfoQ in kb.go.
+const KB_INFO = ["What it is", "Where it runs (host, IP, how to reach it)", "Connects to / depended on by", "Human/admin login for this VM (user name, how to get in)",
+  "Credentials entry where that sign-in is kept (never the value)", "Default or first account changed or secured? (yes / no / unknown)", "Backup coverage", "Owner", "Tether agent installed? (Y/N) If yes, it runs as `tether`", "Last reviewed"]
+  .map(q => "**" + q + ":** \n\n").join("");
+
 // One list: search box, entries (open to read), Edit / Mark reviewed / Delete, and a form to add. machine = "" for the global page.
 async function kbList(body, machine, machines) {
-  const q = h("input", { type: "search", placeholder: "Search title, tags and text", "aria-label": "Search", style: "margin:0" }), box = h("div"), form = h("div");
+  const cat = h("select", { "aria-label": "Category" }), q = h("input", { type: "search", placeholder: "Search title, tags and text", "aria-label": "Search", style: "margin:0" }), box = h("div"), form = h("div");
   let all;
   const name = id => (machines.find(m => m.id === id) || {}).name || id;
+  const cats = () => [...new Set([...KB_CATS, ...all.map(e => e.category)])];
   const paint = () => {
+    const keep = cat.value;
+    cat.replaceChildren(h("option", { value: "" }, "All categories"), ...cats().map(c => h("option", { value: c }, c)));
+    cat.value = keep;
     const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
-    const hit = all.filter(e => words.every(w => (e.title + " " + e.tags + " " + e.body).toLowerCase().includes(w)));
+    const hit = all.filter(e => (!cat.value || e.category === cat.value) && words.every(w => (e.title + " " + e.tags + " " + e.body).toLowerCase().includes(w)));
     box.replaceChildren(...hit.map(e => h("details", { class: "card", style: "margin-bottom:8px" },
-      h("summary", {}, h("strong", {}, e.title), " ", kbStale(e) ? h("span", { class: "pill bad" }, "stale") : null, " ", e.machine ? h("span", { class: "pill" }, name(e.machine)) : null,
+      h("summary", {}, h("strong", {}, e.title), " ", h("span", { class: "pill" }, e.category), " ", kbStale(e) ? h("span", { class: "pill bad" }, "stale") : null, " ", e.machine ? h("span", { class: "pill" }, name(e.machine)) : null,
         e.tags ? h("span", { class: "mute" }, " " + e.tags) : null),
       h("pre", { style: "white-space:pre-wrap" }, e.body || "(empty)"),
       h("div", { class: "mute" }, `Reviewed ${when(e.reviewed)} · by ${e.author}`),
       h("div", { class: "row" }, h("button", { onclick: () => edit(e) }, "Edit"),
         h("button", { onclick: async () => { await api(`api/kb/${e.id}/reviewed`, {}); load(); } }, "Mark reviewed"),
         h("button", { class: "link", onclick: async () => { if (confirm(`Delete "${e.title}"?`)) { await api(`api/kb/${e.id}/delete`, {}); load(); } } }, "Delete")))),
-      hit.length ? null : h("p", { class: "mute" }, all.length ? "Nothing matches." : "No notes yet."));
+      hit.length ? "" : h("p", { class: "mute" }, all.length ? "Nothing matches." : "No notes yet."));
   };
-  function edit(e) {
-    const x = e || { title: "", tags: "", body: "", machine };
+  function edit(e, isNew) {
+    const x = e || { title: "", tags: "", body: "", machine, category: "How-to" };
     const f = (v, ph, tag = "input") => { const i = h(tag, { placeholder: ph }); i.value = v; return i; };
-    const title = f(x.title, "Title"), tags = f(x.tags, "Tags, separated by spaces"), text = f(x.body, "Steps. Write where a secret is kept, never the secret itself.", "textarea"), err = h("div", { class: "err" });
+    const category = f(x.category, "Category"), title = f(x.title, "Title"), tags = f(x.tags, "Tags, separated by spaces"), text = f(x.body, "Steps. Write where a secret is kept, never the secret itself.", "textarea"), err = h("div", { class: "err" });
     text.rows = 8;
+    category.setAttribute("list", "kbcats"); category.setAttribute("aria-label", "Category");
+    const dl = h("datalist", { id: "kbcats" }, ...cats().map(c => h("option", { value: c })));
     const sel = h("select", { "aria-label": "Machine" }, h("option", { value: "" }, "All machines (global)"), ...machines.map(m => h("option", { value: m.id }, m.name)));
     sel.value = x.machine || "";
     const save = async confirmed => {
       err.textContent = "";
-      try { await api("api/kb", { id: e && e.id, title: title.value, tags: tags.value, machine: sel.value, body: text.value, confirm: confirmed }); load(); }
+      try { await api("api/kb", { id: !isNew && e && e.id, title: title.value, tags: tags.value, category: category.value, machine: sel.value, body: text.value, confirm: confirmed }); load(); }
       catch (ex) { err.textContent = ex.message; if (ex.message.startsWith("SECRET?")) err.append(" ", h("button", { type: "button", onclick: () => save(true) }, "Save anyway")); }
     };
-    form.replaceChildren(h("form", { class: "card", style: "margin-bottom:12px", onsubmit: ev => { ev.preventDefault(); save(false); } }, h("strong", {}, e ? "Edit note" : "New note"),
-      h("div", { class: "mute" }, "Every signed-in user can read notes."), title, tags, sel, text, err,
+    form.replaceChildren(h("form", { class: "card", style: "margin-bottom:12px", onsubmit: ev => { ev.preventDefault(); save(false); } }, h("strong", {}, e && !isNew ? "Edit note" : "New note"),
+      h("div", { class: "mute" }, "Every signed-in user can read notes."), category, dl, title, tags, sel, text, err,
       h("div", { class: "row" }, h("button", { class: "primary", type: "submit" }, "Save"), h("button", { type: "button", onclick: () => form.replaceChildren() }, "Cancel"))));
     title.focus();
   }
@@ -45,7 +57,7 @@ async function kbList(body, machine, machines) {
     form.replaceChildren(); paint();
   }
   q.oninput = () => all && paint();
-  body.replaceChildren(h("div", { class: "row", style: "margin-bottom:8px" }, q, h("button", { onclick: () => edit(null) }, "New note")), form, box);
+  body.replaceChildren(h("div", { class: "row", style: "margin-bottom:8px" }, q, cat, h("button", { onclick: () => edit(null) }, "New note"), h("button", { onclick: () => edit({ title: "Info: ", tags: "inventory", category: "VM", body: KB_INFO, machine, reviewed: 0 }, true) }, "New VM / App info")), form, box);
   await load();
 }
 

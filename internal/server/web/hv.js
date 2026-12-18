@@ -6,6 +6,7 @@ const HV_TYPES = {
   proxmox: { label: "Proxmox VE", host: "pve.example.org (port 8006 is assumed)", user: "API token id, e.g. tether@pve!ro", secret: "API token secret", role: "Create an API token for a user with the PVEAuditor role." },
   esxi: { label: "VMware ESXi / vCenter", host: "esx.example.org", user: "Read-only account, e.g. readonly-user", secret: "Password", role: "Use an account with the built-in Read-only role." },
   hyperv: { label: "Microsoft Hyper-V", host: "hv.example.org (WinRM over HTTPS, port 5986 is assumed)", user: "Windows account, e.g. HV\\readonly-user", secret: "Password", role: "Windows account in the local Hyper-V Administrators group; WinRM over HTTPS must be on." },
+  snmp: { label: "SNMP (NAS, UPS, switch, server)", host: "192.0.2.20 (UDP port 161 is assumed)", user: "Empty for SNMPv2c; SNMPv3 user name", secret: "SNMPv2c community, or SNMPv3 keys as JSON", role: "Shows the device as a host: CPU, memory, UPS battery and port counts, no VMs. Empty username = SNMPv2c with the community as the secret. With a username = SNMPv3 and the secret is JSON such as {\"auth\":\"SHA256\",\"authPass\":\"...\",\"priv\":\"AES\",\"privPass\":\"...\"}." },
 };
 const hvPill = hl => h("span", { class: "pill " + (hl === "ok" ? "ok" : hl === "bad" ? "bad" : ""), style: hl === "warn" ? "background:#b45309;color:#fff" : "" }, hl);
 const hvGB = mb => mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb + " MB";

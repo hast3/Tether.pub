@@ -69,12 +69,12 @@ func (s *Server) handleSaveHypervisor(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case !known:
-		http.Error(w, "Type must be proxmox, esxi or hyperv", 400)
+		http.Error(w, "Type must be proxmox, esxi, hyperv or snmp", 400)
 	case in.Name == "" || len(in.Name) > 60:
 		http.Error(w, "Name is required (up to 60 characters)", 400)
 	case !hvHost.MatchString(in.Host):
 		http.Error(w, "Host: a name or address such as pve.example.org or 192.0.2.10:8006", 400)
-	case in.Username == "" || in.Secret == "" || len(in.Secret) > 500 || len(in.Username) > 200 || strings.ContainsAny(in.Secret+in.Username, "\r\n\x00"):
+	case (in.Username == "" && in.Type != "snmp") || in.Secret == "" || len(in.Secret) > 500 || len(in.Username) > 200 || strings.ContainsAny(in.Secret+in.Username, "\r\n\x00"):
 		http.Error(w, "Username and secret are required, without line breaks", 400)
 	default:
 		id := randToken(6)

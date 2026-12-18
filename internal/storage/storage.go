@@ -52,12 +52,15 @@ type Provider interface {
 	List(ctx context.Context) (Result, error)
 }
 
-var Types = []string{"synology"}
+// "agent" is a Linux host reporting through its Tether agent (no login; Host is the machine id).
+var Types = []string{"synology", "agent", "snmp"}
 
 func New(c Config) (Provider, error) {
 	switch c.Type {
 	case "synology":
 		return &synology{c}, nil
+	case "snmp":
+		return &snmpSource{c}, nil
 	}
 	return nil, fmt.Errorf("unknown type %q", c.Type)
 }

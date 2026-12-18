@@ -5,7 +5,7 @@
 A simple dashboard that shows all your computers and virtual machines on one web page, with live numbers and a way to run a command on any of them.
 
 ## What Tether is, and is not
-**Tether is** a small program you run on one computer (the **server**) plus an even smaller program you put on each computer you want to watch (an **agent**). You open the server's web page in a browser and see, for every machine: online or offline, CPU, memory and disk use, history charts for 30 days, hardware and software details, and a Commands tab to run a command on it. It also lists the VMs on your Proxmox, ESXi or Hyper-V hosts, shows waiting updates and installs them (Linux and Windows), shows Veeam backup results, groups machines by colour, and sends alerts to Telegram (machine offline, disk full, backup too old). Sign-in always needs a code from your phone; an optional read-only viewer login can look but not touch.
+**Tether is** a small program you run on one computer (the **server**) plus an even smaller program you put on each computer you want to watch (an **agent**). You open the server's web page in a browser and see, for every machine: online or offline, CPU, memory and disk use, history charts for 30 days, hardware and software details, and a Commands tab to run a command on it. It also lists the VMs on your Proxmox, ESXi or Hyper-V hosts, shows waiting updates and installs them (Linux and Windows), shows Veeam backup results, groups machines by colour, and sends alerts to Telegram, ntfy, Discord, Slack, Teams, email or any webhook (machine offline, disk full, service down, certificate expiring, backup too old). Sign-in always needs a code from your phone; an optional read-only viewer login can look but not touch.
 
 **Tether is not** a remote-desktop program (it can open [RustDesk](docs/optional.md#rustdesk) for you if you run RustDesk yourself), not a full patch-management system (no schedules or approval rules), not a cloud service, and not made for many users or for the open internet without HTTPS. It is early software: it runs every day on one site, a fresh build from these docs was tested on Windows (server plus one agent), and its Proxmox support has not been tried on a real host yet. Expect rough edges and please report them.
 
@@ -36,7 +36,7 @@ Do the **server** first (once), then the **agents** (one per machine). Each guid
 | Machines with no agent (Alpine, 32-bit ARM, macOS, BSD/TrueNAS CORE, appliances) | [agent-linux.md](docs/install/agent-linux.md#machines-the-agent-does-not-run-on): watch them through the hypervisor |
 | See the VMs on Proxmox, ESXi or Hyper-V | [docs/hypervisors.md](docs/hypervisors.md) |
 | Groups, short install line, /setup, hide a drive, patching, viewer login | [docs/using.md](docs/using.md) |
-| Telegram, Veeam, RustDesk, Homepage (all optional) | [docs/optional.md](docs/optional.md) |
+| Notification channels, Veeam, RustDesk, Homepage (all optional) | [docs/optional.md](docs/optional.md) |
 | HTTPS behind a reverse proxy | [docs/https-npm.md](docs/https-npm.md) |
 | Upgrade the server | [docs/install/upgrade-server.md](docs/install/upgrade-server.md) |
 | Upgrade the agents (usually automatic) | [docs/install/upgrade-agents.md](docs/install/upgrade-agents.md) |

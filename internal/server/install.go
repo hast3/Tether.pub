@@ -83,6 +83,9 @@ func (s *Server) handleInstallScript(name string) http.HandlerFunc { return s.in
 // directLAN: the real caller is on the LAN. Through a trusted proxy (TETHER_TRUSTED_PROXIES) the caller is the last
 // X-Forwarded-For entry, which must be present and valid. From any other peer, forwarding headers mean "not direct".
 func directLAN(r *http.Request) bool {
+	if isRemote(r) { // through the tunnel the last hop can be a LAN address (cloudflared, or NPM after it)
+		return false
+	}
 	h, _, _ := net.SplitHostPort(r.RemoteAddr)
 	p := net.ParseIP(h)
 	for _, n := range trustedProxies {

@@ -1,19 +1,22 @@
 // Package proto holds the messages agents and the server exchange over the WebSocket.
 package proto
 
+import "github.com/hast3/tether/internal/storage"
+
 // Msg is one JSON frame. Type selects which field is set.
 type Msg struct {
-	Type    string      `json:"type"` // "hello", "stats", "task" (server to agent) or "taskresult"
-	Hello   *Hello      `json:"hello,omitempty"`
-	Stats   *Stats      `json:"stats,omitempty"`
-	Task    *Task       `json:"task,omitempty"`
-	Result  *TaskResult `json:"result,omitempty"`
-	Inv     *Inventory  `json:"inv,omitempty"`     // type "inventory" (agent to server)
-	Watch   []Watch     `json:"watch,omitempty"`   // type "watch" (server to agent): folders whose newest file age to report
-	Backup  []BackupRep `json:"backup,omitempty"`  // type "backup" (agent to server)
-	Note    string      `json:"note,omitempty"`    // type "migrated" (agent to server): outcome of the one-time migration step
-	Level   int         `json:"level,omitempty"`   // type "migrate" (server to agent): highest migration step the agent may run
-	Patches *Patches    `json:"patches,omitempty"` // type "patches" (agent to server); type "patchcheck" (server to agent) asks for a fresh one
+	Type    string          `json:"type"` // "hello", "stats", "task" (server to agent) or "taskresult"
+	Hello   *Hello          `json:"hello,omitempty"`
+	Stats   *Stats          `json:"stats,omitempty"`
+	Task    *Task           `json:"task,omitempty"`
+	Result  *TaskResult     `json:"result,omitempty"`
+	Inv     *Inventory      `json:"inv,omitempty"`     // type "inventory" (agent to server)
+	Watch   []Watch         `json:"watch,omitempty"`   // type "watch" (server to agent): folders whose newest file age to report
+	Backup  []BackupRep     `json:"backup,omitempty"`  // type "backup" (agent to server)
+	Note    string          `json:"note,omitempty"`    // type "migrated" (agent to server): outcome of the one-time migration step
+	Level   int             `json:"level,omitempty"`   // type "migrate" (server to agent): highest migration step the agent may run
+	Patches *Patches        `json:"patches,omitempty"` // type "patches" (agent to server); type "patchcheck" (server to agent) asks for a fresh one
+	Storage *storage.Result `json:"storage,omitempty"` // type "storage" (agent to server, Note says why it is empty); type "storagecheck" (server to agent) asks for it
 }
 
 // Patches: what is waiting to be installed. Counts are complete; Updates is capped.
@@ -22,6 +25,7 @@ type Patches struct {
 	Pending  int      `json:"pending"`
 	Security int      `json:"security"`
 	Reboot   bool     `json:"reboot"` // a restart is already waiting
+	Users    *int     `json:"users,omitempty"` // people logged in right now; nil = this agent cannot tell (scheduled restarts then refuse)
 	Err      string   `json:"err,omitempty"`
 	Updates  []Update `json:"updates,omitempty"`
 }

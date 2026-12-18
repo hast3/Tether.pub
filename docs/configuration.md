@@ -20,6 +20,7 @@ Copy `.env.example` to `.env` and edit the copy. The template has every setting,
 | `PORT` | `8080` | Port the dashboard listens on. (Without Docker, `--addr :9000` on the command line overrides it.) |
 | `UPDATE_HOURS` | `6` | Docker only: how often the `updater` service checks for a new version, in whole hours. See [upgrade-server.md](install/upgrade-server.md). |
 | `TETHER_TRUSTED_PROXIES` | empty | Reverse-proxy addresses (comma-separated IPs or CIDRs, e.g. the NPM VM) whose `X-Forwarded-For` Tether believes. See [https-npm.md](https-npm.md). |
+| `TETHER_REMOTE_HOST`, `TETHER_ACCESS_TEAM`, `TETHER_ACCESS_AUD`, `TETHER_ACCESS_EMAILS` | empty | Remote access through a Cloudflare tunnel and Access: the public name, your Access team, the app's AUD tag, and the emails allowed in. Empty = every request that comes through Cloudflare is refused. See [remote-access.md](remote-access.md). |
 | `TETHER_API_KEY` | empty | Password for the read-only counts page `GET /api/status`. Empty = page off (answers 401). Used for dashboard tiles: [optional.md](optional.md#homepage-tile). |
 | `TETHER_SECRET_KEY` | empty | Encrypts saved credentials. Empty = random key in `data/secret.key`. Set it to keep the key outside the data folder. Changing it makes saved credentials unreadable. |
 | `TETHER_DL_DIR` | empty | Folder with the agent downloads. Empty = beside the server program. |
@@ -27,7 +28,7 @@ Copy `.env.example` to `.env` and edit the copy. The template has every setting,
 | `TETHER_RUSTDESK_SERVER`, `TETHER_RUSTDESK_KEY`, `TETHER_RUSTDESK_PASSWORD` | empty | Optional auto-install of RustDesk on new Linux machines: [optional.md](optional.md#rustdesk). Server and key must both be set. |
 | `TETHER_RUSTDESK_WINDOWS` | empty | Windows machine names (comma separated) that may also get the RustDesk auto-install. Empty = Linux only. |
 | `TETHER_RUSTDESK_TAKEOVER` | empty | Machine names (comma separated, or `*` for all) where Tether may set `TETHER_RUSTDESK_PASSWORD` on a RustDesk that was already installed. Empty = only on installs Tether did itself. |
-| `TETHER_TELEGRAM_TOKEN`, `TETHER_TELEGRAM_CHAT` | empty | Telegram alerts without signing in: used only when Settings has no bot token or chat. Settings in the dashboard win. |
+| `TETHER_TELEGRAM_TOKEN`, `TETHER_TELEGRAM_CHAT` | empty | Telegram setup copied once into a "Telegram" notification channel on first start after upgrade (see optional.md); later changes are made in Settings. |
 | `TETHER_VM_NAME_PREFIX` | empty | A prefix your VM names carry and machine names do not (or the other way round), for example `lab-`: the VM `lab-web` then matches the card `web` on the hypervisor and Veeam lines. Empty = names must match exactly (case and `.domain` ignored). |
 | `TETHER_ALWAYS_BLOCK` | `home.?assistant\|hassio\|haos` | Machine-name pattern (case ignored) where no command, script, patch install or automation ever runs, whatever Settings say. Setting it replaces the default, so keep `home.?assistant\|hassio\|haos` in it if you have Home Assistant, e.g. `home.?assistant\|hassio\|haos\|^game-`. An invalid pattern stops the server with a message naming this setting. |
 | `TETHER_PLAYER_GATE` | empty | VM-name pattern (case ignored) for game servers: Restart, Shut down, Memory and Disk changes on a matching VM are refused while the Tether agent of the same name reports player connections, or is offline or too old to say, and a safety snapshot is taken first. Empty = no VM is gated. See [hypervisors.md](hypervisors.md). |
@@ -47,8 +48,6 @@ Menu, **Settings** changes these (Menu, **Credentials** holds per-machine saved 
 | Alert when the newest backup file is older than (hours) | 36 | Applies to backup folders you set on a machine's Backups tab |
 | Keep history for (days) | 30 | One sample a minute per machine; older ones are deleted |
 | Never run commands on these machines | empty | Machine names, comma separated; the Commands tab refuses there |
-| Chat ID to send alerts to | empty | Telegram chat that gets alerts |
-| Bot token | not set | Telegram bot token from @BotFather. Stored encrypted and never shown again. |
 
 ## 3. Agent config (`tether-agent.json`)
 Created by enrol, mode 600, next to the agent program (`/opt/tether-agent/` on Linux, `C:\Program Files\Tether\` on Windows). It holds three values: the server address, the agent's id and the agent's secret key. Do not copy it between machines (two machines using one key replace each other's connection).
@@ -68,7 +67,7 @@ Agent options (`tether-agent --help`): `--server`, `--token` (enrol), `--install
 
 Copy while the server is stopped, so the database is complete:
 
-    cd Tether.pub
+    cd Tether
     docker compose stop
     sudo tar -czf ../tether-backup-$(date +%Y%m%d).tgz data .env
     docker compose start

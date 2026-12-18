@@ -20,11 +20,6 @@ done
 D=/opt/tether-agent
 # The dedicated "tether" account: the service runs as it, root-level commands go through sudo, so the logs show the account name.
 # A system user with no password and no login shell (locked: nothing to guess), with passwordless sudo.
-if ! { command -v sudo >/dev/null && command -v visudo >/dev/null; }; then # fresh Debian has no sudo
-  if command -v apt-get >/dev/null; then apt-get install -y sudo >/dev/null 2>&1
-  elif command -v dnf >/dev/null; then dnf install -y sudo >/dev/null 2>&1
-  elif command -v yum >/dev/null; then yum install -y sudo >/dev/null 2>&1; fi
-fi
 command -v sudo >/dev/null && command -v visudo >/dev/null || { echo "sudo is needed for the tether account: install it first" >&2; exit 1; }
 id tether >/dev/null 2>&1 || useradd --system --no-create-home --home-dir "$D" --shell /usr/sbin/nologin --comment "Tether agent" tether
 passwd -l tether >/dev/null 2>&1 || true

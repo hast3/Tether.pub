@@ -2,8 +2,8 @@
 // Header: a tab bar for the main pages (NAV_TABS), plus a menu button that opens a drawer from the right with the rest (MENU).
 
 // Placeholder page names, the one place to rename them. Not built yet: storage, backups, patching, map.
-const NAV = { overview: "Overview", machines: "Endpoints", storage: "Storage", hosts: "Hosts", backups: "Backups", patching: "Patching", map: "Map" };
-const NAV_TABS = [["overview", NAV.overview], ["machines", NAV.machines], ["storage", NAV.storage], ["hypervisors", NAV.hosts], ["kb", "Knowledge"], ["alerts", "Alerts"], ["automations", "Automations"], ["scripts", "Scripts"]];
+const NAV = { overview: "Overview", machines: "Endpoints", storage: "Storage", network: "Network", hosts: "Hosts", backups: "Backups", patching: "Patching", map: "Map" };
+const NAV_TABS = [["overview", NAV.overview], ["machines", NAV.machines], ["storage", NAV.storage], ["network", NAV.network], ["updates", "Updates"], ["hypervisors", NAV.hosts], ["kb", "Knowledge"], ["alerts", "Alerts"], ["automations", "Automations"], ["scripts", "Scripts"]];
 const MENU = [
   ["MORE"],
   ["audit", "Audit log", "audit", () => go("audit")],
@@ -74,32 +74,27 @@ async function showCredentials(preset) { // preset: machine id, from the Credent
   load();
 }
 
-// ---- Settings: alert limits, history kept, Telegram target ----
+// ---- Settings: notification channels and alerts first, then limits and history kept ----
 async function showSettings() {
   setNav("settings"); clearInterval(timer);
   const s = await api("api/settings"), err = h("div", { class: "err" }), ok = h("div", { class: "mute" });
   const field = (k, label, help, type = "text") => { const i = h("input", { type, value: s[k] }); i.dataset.k = k; return [h("label", {}, label), i, h("div", { class: "mute", style: "margin:-8px 0 12px" }, help)]; };
-  const tok = h("input", { type: "password", autocomplete: "new-password", placeholder: s.telegramToken ? "Saved. Type a new one to replace it" : "Bot token from @BotFather" });
-  const form = h("form", { class: "card" },
+  const form = h("form", { class: "card", style: "margin-top:12px" },
+    h("strong", {}, "Alert limits and history"), h("div", { class: "mute", style: "margin:4px 0 12px" }, "When an alert starts. Where the messages go is set in the cards above."),
     ...field("offline_min", "Alert when offline for (minutes)", "Machine has not reported in for this long.", "number"),
     ...field("disk_pct", "Alert when a disk is this full (%)", "50 to 100.", "number"),
     ...field("backup_max_hours", "Alert when the newest backup file is older than (hours)", "Applies to folders on each machine's Backups tab.", "number"),
     ...field("agent_old_days", "Alert when an agent is out of date for (days)", "1 to 90. Agents update themselves; this catches one that cannot.", "number"),
     ...field("retention_days", "Keep history for (days)", "One sample a minute per machine; older ones are deleted.", "number"),
     ...field("exec_block", "Never run commands on these machines", "Machine names, comma separated (for example a game server or a router). Commands are refused there."),
-    h("hr"), h("div", { style: "margin-bottom:8px" }, h("strong", {}, "Telegram alerts")),
-    ...field("telegram_chat", "Chat ID to send alerts to", "Message your bot once, then use its chat id."),
-    h("label", {}, "Bot token " + (s.telegramToken ? "(set)" : "(not set)")), tok, h("div", { class: "mute", style: "margin:-8px 0 12px" }, "Stored encrypted and never shown again."),
-    err, ok, h("div", { class: "row" }, h("button", { class: "primary", type: "submit" }, "Save settings"), h("button", { type: "button", id: "testAlert" }, "Send a test message")));
+    err, ok, h("div", { class: "row" }, h("button", { class: "primary", type: "submit" }, "Save settings")));
   form.onsubmit = async ev => {
     ev.preventDefault(); err.textContent = ok.textContent = "";
     const body = {}; form.querySelectorAll("input[data-k]").forEach(i => { body[i.dataset.k] = i.value; });
     try {
       await api("api/settings", body);
-      if (tok.value) { await api("api/credentials", { machine: "global", name: "telegram-bot-token", username: "", secret: tok.value }); tok.value = ""; tok.placeholder = "Saved. Type a new one to replace it"; }
       ok.textContent = "Saved.";
     } catch (e) { err.textContent = e.message; }
   };
-  form.querySelector("#testAlert").onclick = async () => { err.textContent = ok.textContent = ""; try { ok.textContent = "Test message: " + (await api("api/alerts/test", {})).result; } catch (e) { err.textContent = e.message; } };
-  app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Settings")), form);
+  app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Settings")), await notifyCards(), form);
 }

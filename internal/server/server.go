@@ -16,8 +16,9 @@ import (
 	"time"
 
 	"github.com/hast3/tether/internal/hv"
-	"github.com/hast3/tether/internal/storage"
+	"github.com/hast3/tether/internal/network"
 	"github.com/hast3/tether/internal/proto"
+	"github.com/hast3/tether/internal/storage"
 	"github.com/hast3/tether/internal/version"
 )
 
@@ -46,14 +47,20 @@ type Server struct {
 	tickets   map[string]ticket // password-ok, waiting for TOTP
 	fails     map[string]*failure
 	liveState map[string]*live
-	key       []byte              // encrypts saved credentials
-	notify    func(string) string // replaces the Telegram send (tests)
-	hostID    string              // the machine whose agent runs on the server host (see sameHost)
-	hvNew     func(hv.Config) (hv.Provider, error) // replaces hv.New (tests)
+	key       []byte                                         // encrypts saved credentials
+	wmu       sync.Mutex
+	wstate    map[string]*wstat // last result of each watched service or certificate
+	notify    func(string) string                            // replaces the Telegram send (tests)
+	hostID    string                                         // the machine whose agent runs on the server host (see sameHost)
+	hvNew     func(hv.Config) (hv.Provider, error)           // replaces hv.New (tests)
 	stNew     func(storage.Config) (storage.Provider, error) // replaces storage.New (tests)
+	stWait    map[string]chan proto.Msg                      // agent storage polls waiting for an answer, by machine id (guarded by mu)
+	stAgent   sync.Mutex                                     // one agent storage poll at a time
+	nwNew     func(network.Config) (network.Source, error)   // replaces network.New (tests)
+	nwCache   map[string]nwSnap                              // latest network poll per controller (guarded by mu)
 	stCache   map[string]stSnap                              // latest storage poll per NAS (guarded by mu)
-	veeam     veeamData                            // latest Veeam poll (guarded by mu)
-	veeamExec func(mid string) (string, error)     // replaces veeamRead (tests)
+	veeam     veeamData                                      // latest Veeam poll (guarded by mu)
+	veeamExec func(mid string) (string, error)               // replaces veeamRead (tests)
 }
 
 func New(dbPath string, secure bool) (*Server, error) {
@@ -65,11 +72,12 @@ func New(dbPath string, secure bool) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{key: key, db: db, secure: secure, tickets: map[string]ticket{}, fails: map[string]*failure{}, liveState: map[string]*live{}}
+	s := &Server{key: key, db: db, secure: secure, tickets: map[string]ticket{}, fails: map[string]*failure{}, liveState: map[string]*live{}, wstate: map[string]*wstat{}}
 	if err := s.bootstrapAdmin(); err != nil {
 		return nil, err
 	}
 	s.seedScripts()
+	s.migrateTelegram()
 	return s, nil
 }
 
@@ -142,6 +150,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/overview", s.authed(s.handleOverviewGet))
 	mux.HandleFunc("POST /api/overview", s.authed(s.handleOverviewSave))
 	mux.HandleFunc("POST /api/alerts/test", s.authed(s.handleTestAlert))
+	mux.HandleFunc("GET /api/channels", s.authed(s.handleChannels))
+	mux.HandleFunc("POST /api/channels", s.authed(s.handleSaveChannel))
+	mux.HandleFunc("POST /api/channels/routes", s.authed(s.handleSaveRoutes))
+	mux.HandleFunc("POST /api/channels/{id}/delete", s.authed(s.handleDeleteChannel))
+	mux.HandleFunc("POST /api/channels/{id}/test", s.authed(s.handleTestChannel))
+	mux.HandleFunc("POST /api/watches", s.authed(s.handleSaveWatch))
+	mux.HandleFunc("POST /api/watches/{id}/delete", s.authed(s.handleDeleteWatch))
 	mux.HandleFunc("GET /api/credentials", s.authed(s.handleCredentials))
 	mux.HandleFunc("POST /api/credentials", s.authed(s.handleSaveCredential))
 	mux.HandleFunc("POST /api/credentials/delete", s.authed(s.handleDeleteCredential))
@@ -151,6 +166,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/scripts", s.authed(s.handleSaveScript))
 	mux.HandleFunc("POST /api/scripts/{id}/delete", s.authed(s.handleDeleteScript))
 	mux.HandleFunc("POST /api/scripts/{id}/run", s.authed(s.handleRunScript))
+	mux.HandleFunc("GET /api/updates/schedule", s.authed(s.handleUpdSchedule))
+	mux.HandleFunc("POST /api/updates/windows", s.authed(s.handleSaveUpdWindow))
+	mux.HandleFunc("POST /api/updates/windows/{id}/delete", s.authed(s.handleDeleteUpdWindow))
+	mux.HandleFunc("POST /api/updates/off", s.authed(s.handleUpdOff))
+	mux.HandleFunc("POST /api/updates/tonight", s.authed(s.handleRestartTonight))
+	mux.HandleFunc("POST /api/updates/cancel-tonight", s.authed(s.handleCancelTonight))
 	mux.HandleFunc("GET /api/automations", s.authed(s.handleAutomations))
 	mux.HandleFunc("POST /api/automations", s.authed(s.handleSaveAutomation))
 	mux.HandleFunc("POST /api/automations/{id}/toggle", s.authed(s.handleToggleAutomation))
@@ -165,6 +186,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/storage", s.authed(s.handleSaveStorage))
 	mux.HandleFunc("POST /api/storage/{id}/delete", s.authed(s.handleDeleteStorage))
 	mux.HandleFunc("GET /api/storage/{id}/data", s.authed(s.handleStorageData))
+	mux.HandleFunc("GET /api/network", s.authed(s.handleNetworks))
+	mux.HandleFunc("POST /api/network", s.authed(s.handleSaveNetwork))
+	mux.HandleFunc("POST /api/network/{id}/delete", s.authed(s.handleDeleteNetwork))
+	mux.HandleFunc("GET /api/network/{id}/data", s.authed(s.handleNetworkData))
+	mux.HandleFunc("POST /api/network/{id}/allow-actions", s.authed(s.handleNetworkAllow))
+	mux.HandleFunc("POST /api/network/{id}/action", s.authed(s.handleNetworkAction))
 	mux.HandleFunc("GET /api/vm-map", s.authed(s.handleVMMap))
 	mux.HandleFunc("POST /api/hypervisors/{id}/vm-info", s.authed(s.handleVMInfo))
 	mux.HandleFunc("POST /api/hypervisors/{id}/vm-action", s.authed(s.handleVMAction))
@@ -195,6 +222,9 @@ func (s *Server) headers(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'")
+		if s.remoteGate(w, r) {
+			return
+		}
 		if r.Method == http.MethodPost && r.URL.Path != "/api/agent/enroll" && r.Header.Get("X-Tether") != "1" {
 			http.Error(w, "missing X-Tether header", http.StatusForbidden)
 			return
@@ -229,6 +259,9 @@ func parseProxies(list string) (out []*net.IPNet) {
 }
 
 func clientIP(r *http.Request) string {
+	if isRemote(r) {
+		return remoteIP(r)
+	}
 	h, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
@@ -254,6 +287,7 @@ func isHTTPS(r *http.Request) bool {
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(v)
 }

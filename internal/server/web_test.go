@@ -75,3 +75,18 @@ assert.deepStrictEqual([S.machines.off,S.machines.rest,S.attention.length],[0,1,
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+func TestNetworkNodeMetrics(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node not installed")
+	}
+	js := `const {ovMetrics,ovSummary}=require("./web/overview.js");const assert=require("assert");
+const n={id:"n:x",kind:"network",name:"Router",c:{host:"192.0.2.1"},status:"ok",d:{devices:[{name:"Sw",state:"offline",health:"bad",detail:"offline"}],wan:[{name:"WAN",up:false}]}};
+n.mx=ovMetrics(n,1e9);assert.strictEqual(n.mx.issues.length,2);
+const S=ovSummary([n],1e9,null);assert.strictEqual(S.nw,1);assert.strictEqual(S.machines.on+S.machines.off,0);`
+	cmd := exec.Command("node", "-e", js)
+	cmd.Dir = "."
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}

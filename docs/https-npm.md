@@ -36,6 +36,6 @@ In Tether's `.env` (next to `docker-compose.yml`), then `docker compose up -d`:
 - On the Tether side, remove the two lines from `.env` and `docker compose up -d`.
 
 ## Notes
-- Do not open Tether to the internet just because it has HTTPS now. It is built for a LAN or a VPN.
+- Do not open Tether to the internet just because it has HTTPS now (no port forward to the proxy for this name). It is built for a LAN or a VPN; the only supported way in from outside is [remote-access.md](remote-access.md) (Cloudflare tunnel + Access, checked by Tether itself).
 - The firewall on the Tether server must let the proxy reach the port.
 - Tested: the Go tests cover trusting the forwarded address only from a listed proxy. One real NPM in front of Tether has been in use since 0.0.13.

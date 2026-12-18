@@ -33,10 +33,16 @@ func TestHypervisorConnections(t *testing.T) {
 	s := testServer(t)
 	var got hv.Config
 	s.hvNew = func(c hv.Config) (hv.Provider, error) { got = c; return fakeHV{c}, nil }
-	for _, typ := range hv.Types { // all three types are accepted
+	for _, typ := range hv.Types { // every type is accepted
 		if rec := hvPost(s, "/api/hypervisors", `{"name":"`+typ+`","type":"`+typ+`","host":"192.0.2.5","username":"ro@pve!t","secret":"TOP-SECRET-VALUE"}`); rec.Code != 200 {
 			t.Fatalf("%s: %d %s", typ, rec.Code, rec.Body)
 		}
+	}
+	if rec := hvPost(s, "/api/hypervisors", `{"name":"v2c","type":"snmp","host":"192.0.2.5","secret":"public"}`); rec.Code != 200 {
+		t.Fatalf("SNMPv2c has no username: %d %s", rec.Code, rec.Body)
+	}
+	if rec := hvPost(s, "/api/hypervisors", `{"name":"x","type":"esxi","host":"192.0.2.5","secret":"public"}`); rec.Code != 400 {
+		t.Fatal("other types still need a username")
 	}
 	if rec := hvPost(s, "/api/hypervisors", `{"name":"x","type":"xen","host":"h","username":"u","secret":"s"}`); rec.Code != 400 {
 		t.Fatal("unknown type must be refused")
@@ -46,7 +52,7 @@ func TestHypervisorConnections(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	s.handleHypervisors(rec, httptest.NewRequest("GET", "/api/hypervisors", nil))
-	if strings.Contains(rec.Body.String(), "TOP-SECRET") || strings.Contains(rec.Body.String(), "ro@pve") || strings.Count(rec.Body.String(), `"type"`) != 3 {
+	if strings.Contains(rec.Body.String(), "TOP-SECRET") || strings.Contains(rec.Body.String(), "ro@pve") || strings.Count(rec.Body.String(), `"type"`) != len(hv.Types)+1 {
 		t.Fatalf("list wrong or leaks the login: %s", rec.Body)
 	}
 	var id string

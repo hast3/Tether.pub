@@ -1,17 +1,24 @@
 # Release notes
 
-## 0.0.93.4
-- Install docs: written for a root shell (a fresh Debian has no `sudo`), with a note for normal users. The clone now goes into the `Tether.pub` folder and every `cd` matches. Proxmox LXC: says to tick Nesting and keyctl, unprivileged first, privileged as the fallback (not tested by us).
-- The Linux agent installer now installs `sudo` itself when it is missing, instead of stopping.
+## 0.0.98
+- Notifications made self-explaining: Settings now starts with the notification channels (the alert limits moved below). With no channel it explains what a channel is and offers "Add your first channel"; each type shows where to find its details (Telegram bot token and chat id, ntfy topic, Discord/Slack/Teams webhook, SMTP fields) right in the form. Test says Passed or Failed with the reason and what to do next. Each alert type has a one-line explanation, and every alert starts ticked for every channel. Adding a watched service or certificate has its own form with examples. The Alerts page says "Nobody is being told yet" with a Set up notifications button until a channel exists. First-sign-in guide gets a "get alerts on your phone" part.
 
-## 0.0.93.3
-- Fix: the updater service could not find the repo ("not a git repository", "fetch failed"). It now works from the mounted folder. After `git pull`, run `docker compose up -d --build` once; the log (`docker compose logs updater`) should say "up to date".
+## 0.0.97
+- Notifications: Settings has a Notification channels list (Telegram, ntfy, Discord, Slack, Microsoft Teams, email, any webhook), each with a Test button; secrets are stored encrypted and never shown back. "Which alerts go where" picks channels per alert type. New alerts: service down (a host and port that stops answering, after two failed checks) and certificate expiry (default 14 and 3 days). Still one message per change and one on recovery. The existing Telegram setup is copied into the first channel on upgrade and keeps working. Not included: watching a service or process by name (use a port), SMS and other chat apps (use the webhook).
 
-## 0.0.93.2
+## Unreleased
+- Automatic updates (off by default, nothing runs until you save a window): Updates, Settings picks machines or groups, a weekday, time and length, "install security updates" and "restart if needed". A band at the top of Updates shows Tonight, Restart tonight (02:00, with Cancel) and the Last run per machine. A restart happens only if the fresh check still says restart, the install worked, and nobody is logged in (a 15 minute warning first; skipped unless "even if someone is logged in" is ticked). Offline machines are retried once halfway, then logged as missed; nothing starts after the window ends; one machine at a time; Home Assistant and blocked machines are never touched; failures alert. Agent 0.0.96 reports who is logged in (older agents: restart skipped).
+- Updates tab (top bar): every machine's waiting and security updates, restart-needed and last check in one table with filters; tick machines, then Preview (from the last check), Install security or Install all (confirm lists the packages), and a separate Restart now. Blocked machines are greyed with the reason. Settings now sets weekly automatic update windows, see the next line.
 - Server self-update (Docker): a new `updater` service in docker-compose.yml checks the repo every 6 hours (`UPDATE_HOURS` in `.env`), builds the new version first, backs up `data` and `.env`, swaps, and rolls back if the new server does not start. One-time step: `git pull` then `docker compose up -d`. No cron line. See docs/install/upgrade-server.md.
+- Knowledge: every note has one category (VM, App, Network, Backup, Credentials, How-to, or one you type), shown on the note, with a category filter next to search. Existing notes become How-to. New "New VM / App info" button starts a note with the standard questions. Fixed a stray "null" shown under an empty list.
+- Network: each connection has an "Allow actions" switch, off by default. While off, Tether only reads. No actions exist yet; OPNsense's switch is locked off (untested).
+- Remote access groundwork (docs/remote-access.md): requests that come through a Cloudflare tunnel must carry a valid Cloudflare Access token for a listed email (TETHER_ACCESS_TEAM, TETHER_ACCESS_AUD, TETHER_ACCESS_EMAILS, TETHER_REMOTE_HOST); with those unset every tunnel request is refused. From outside, agents, installers, /setup, enrol tokens, API tokens, the status key, commands, scripts, automations, patch installs, credentials and settings are refused; pages, sign-in and VM power or a new snapshot work. The audit log marks outside visits "remote". API answers are no longer cached. Nothing changes on the LAN.
 
-## 0.0.93.1
-- Main pages (Overview, Endpoints, Storage, Hosts, Knowledge, Alerts, Automations, Scripts) now sit in a tab bar across the top; the menu keeps the rest. Machines is renamed Endpoints. Page change only: agents do not update.
+## 0.0.95
+- Network: new Network page and Overview node for a UniFi controller (Network 9.0 or newer) or an OPNsense firewall. Read-only. Shows devices online/offline, firmware waiting, internet status, clients and PoE. Alerts for not reachable, a device offline, internet down, PoE nearly full. The key is saved encrypted. Setup: docs/network.md. OPNsense not yet tried on a real firewall.
+
+## 0.0.94
+- Storage: a Linux host with the Tether agent can now show on the Storage page. Add a storage connection, choose "Linux host (Tether agent)" and pick the machine; no login is needed. It shows ZFS and md RAID pools, filesystems, and disk health and temperature when `smartctl` is installed. Same alerts as a NAS. Read-only. `tether-agent --storage-report` prints what a host would send. The agent must update to 0.0.94 first. Setup: docs/storage.md.
 
 ## 0.0.93
 - The always-refused machines and the player-gated VMs are now settings: `TETHER_ALWAYS_BLOCK` (default: Home Assistant names) and `TETHER_PLAYER_GATE` (default: none). Before this, one fixed name was also always blocked and gated; if you relied on it, add it to both settings in `.env` before restarting. An invalid pattern stops the server with a message.

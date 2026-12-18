@@ -110,12 +110,13 @@ async function showAlerts() {
   app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Alerts")), body);
   async function load() {
     try {
-      const a = await api("api/alerts");
+      const a = await api("api/alerts"), ch = await api("api/channels");
       body.replaceChildren(
+        ch.channels.length ? null : h("div", { class: "card", style: "margin-bottom:12px;border-color:var(--warn)" }, h("strong", {}, "Nobody is being told yet"), h("p", { class: "mute" }, "Alerts only show on this page because no notification channel is set up. Add one (your phone, a chat room or email) and a message arrives when something goes wrong."), h("button", { class: "primary", onclick: () => go("settings") }, "Set up notifications")),
         h("div", { class: "card", style: "margin-bottom:12px" }, h("strong", {}, "Firing now"),
           a.firing.length ? h("table", {}, ...a.firing.map(f => h("tr", {}, h("td", {}, ic("warning", 18)), h("td", {}, f.msg.replace(/^Tether: /, "")), h("td", { class: "mute" }, "since " + when(f.since)),
             h("td", {}, f.machine === "global" ? null : h("button", { class: "link", onclick: () => go(`machine/${f.machine}/alerts`) }, "Open")))))
-            : h("p", { class: "mute" }, "Nothing is firing. A Telegram message goes out when a rule starts and when it recovers: machine offline, disk full, old backup, agent update rolled back, agent out of date, install token nearly used up.")),
+            : h("p", { class: "mute" }, "Nothing is firing. A message goes to your notification channels (Settings) when a rule starts and when it recovers: machine offline, disk full, service down, certificate expiring, old backup, agent update rolled back, agent out of date, install token nearly used up.")),
         h("div", { class: "card" }, h("strong", {}, "Latest messages"),
           a.log.length ? h("table", {}, ...a.log.map(l => h("tr", {}, h("td", { class: "mute" }, when(l.ts)), h("td", {}, l.msg), h("td", { class: "mute" }, l.sent)))) : h("p", { class: "mute" }, "Nothing has been sent yet.")));
     } catch (e) { body.replaceChildren(errBox(e)); }

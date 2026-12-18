@@ -51,7 +51,13 @@ func main() {
 	rdPass := flag.String("rustdesk-password", "", "permanent RustDesk password to set at enrol (or env TETHER_RUSTDESK_PASSWORD, or typed at the prompt)")
 	install := flag.Bool("install", false, "register as a service (Windows service manager, or systemd) and start it; with --token it enrols first")
 	uninstall := flag.Bool("uninstall", false, "stop and remove the service")
+	showStorage := flag.Bool("storage-report", false, "print the storage report this host would send, and exit (read-only; for checking a host)")
 	flag.Parse()
+	if *showStorage {
+		out, _ := json.MarshalIndent(storageReport(), "", "  ")
+		fmt.Println(string(out))
+		return
+	}
 
 	if *uninstall {
 		if err := uninstallService(); err != nil {
@@ -163,6 +169,9 @@ func run(cfg config) error {
 			}
 			if m.Type == "patchcheck" {
 				go sendPatches(send)
+			}
+			if m.Type == "storagecheck" {
+				go func() { send(*storageReport()) }()
 			}
 			if m.Type == "migrate" {
 				migrateAllowed.Store(int32(m.Level))

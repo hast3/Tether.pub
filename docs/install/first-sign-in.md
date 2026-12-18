@@ -38,6 +38,14 @@ An **enrol token** is a one-time password that lets one new machine join. You ne
 - **API token** (menu, **API tokens**): lets a program run commands on your machines. See [docs/api-commands.md](../api-commands.md). Not needed for installing.
 - **Status key** (`TETHER_API_KEY` in `.env`): a password for the read-only counts page used by dashboard tiles. Not needed for installing.
 
+## Part 3: get alerts on your phone
+Until you do this, alerts only show on the **Alerts** page and nobody is told.
+1. Menu, **Settings**. The first card is **Notification channels**; click **Add your first channel**.
+2. Pick where messages should go (Telegram, ntfy, Discord, Slack, Teams, email or any webhook). The form explains where to find each piece, for example the ntfy topic or the Discord webhook address.
+3. Click **Save channel**, then **Test** next to it. It says Passed or Failed with the reason.
+4. Under **Which alerts go where** every alert starts ticked for every channel, so you can leave it as is.
+5. Optional: under **Watched services and certificates**, add a service (a host and port that should answer) or a certificate (for example `example.com`, port `443`).
+
 ## Optional: control VMs from Tether
 Tether only reads your hypervisors until you add a separate `tether-ops` login (ESXi: restart, power, snapshots, memory, disk grow). Setup is in [docs/hypervisors.md](../hypervisors.md#vm-actions-on-esxi-optional-the-tether-ops-login).
 

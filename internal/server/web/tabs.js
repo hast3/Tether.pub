@@ -115,7 +115,7 @@ async function alertsTab(m, redraw) {
   try {
     const a = await api(`api/machines/${m.id}/alerts`);
     return h("div", { class: "card" },
-      h("div", { class: "row", style: "justify-content:space-between" }, h("span", { class: "mute" }, a.off ? "Alerts are muted for this machine." : "A Telegram message goes out when a rule starts firing and once when it recovers."),
+      h("div", { class: "row", style: "justify-content:space-between" }, h("span", { class: "mute" }, a.off ? "Alerts are muted for this machine." : "A message goes to your notification channels when a rule starts firing and once when it recovers."),
         h("button", { onclick: async () => { await api(`api/machines/${m.id}/alerts`, { off: !a.off }); redraw(); } }, a.off ? "Turn alerts on" : "Mute this machine")),
       h("table", {}, ...a.rules.map(r => h("tr", {}, h("td", {}, ic(!r.known ? "offline" : r.firing ? "warning" : "online", 18)), h("td", {}, r.label), h("td", { class: "mute" }, r.detail)))),
       h("h3", { style: "font-size:14px;margin:14px 0 6px" }, "This machine's alerts"), alertCtl(m, redraw),
@@ -254,7 +254,7 @@ const TABS = [
   { id: "commands", label: "Commands", icon: "terminal", about: "Run a command on this machine (asks first, is logged) and see recent runs.", render: commandsTab },
   { id: "scripts", label: "Scripts", icon: "terminal", about: "Run a saved script on this machine (asks first, is logged).", render: scriptsTab },
   { id: "kb", label: "Knowledge", icon: "history", about: "How-to notes for this machine: search, add, mark reviewed.", render: kbTab },
-  { id: "alerts", label: "Alerts", icon: "bell", about: "Rules for offline, full disk and old backups, and the Telegram messages sent.", live: true, render: alertsTab },
+  { id: "alerts", label: "Alerts", icon: "bell", about: "Rules for offline, full disk and old backups, and the messages sent.", live: true, render: alertsTab },
   { id: "patching", label: "Patching", icon: "inventory", about: "Updates waiting on this machine (security ones marked), install them, see if a restart is needed.", render: patchingTab },
   { id: "backups", label: "Backups", icon: "backup", about: "Watch a backup folder and get told when its newest file gets old.", render: backupsTab },
 ];

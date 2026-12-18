@@ -216,7 +216,7 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) Start() {
 	go func() {
 		s.prune()
-		var lastVeeam, lastStorage time.Time
+		var lastVeeam, lastStorage, lastNetwork time.Time
 		for range time.Tick(30 * time.Second) {
 			if every := s.veeamInterval(); time.Since(lastVeeam) >= every { // the poll runs inside this loop, so polls never overlap
 				lastVeeam = time.Now()
@@ -226,8 +226,13 @@ func (s *Server) Start() {
 				lastStorage = time.Now()
 				s.pollStorage()
 			}
+			if time.Since(lastNetwork) >= networkPollEvery {
+				lastNetwork = time.Now()
+				s.pollNetwork()
+			}
 			s.checkAlerts()
 			s.runDueAutomations()
+			s.runDueUpdateWindows()
 			if time.Now().Minute() == 0 && time.Now().Second() < 30 {
 				s.prune()
 			}
