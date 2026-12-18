@@ -29,7 +29,17 @@ func (s *Server) handleUpdaterGet(w http.ResponseWriter, r *http.Request) {
 	} else if b, err := os.ReadFile(s.updFile(".update-status")); err == nil {
 		st = strings.TrimSpace(string(b))
 	}
-	writeJSON(w, 200, map[string]any{"docker": s.updaterAlive(), "version": version.V, "status": st})
+	// state: "new" (latest is newer), "current", or "unknown" (the updater could not check, or has not for 3 minutes)
+	state, latest := "unknown", ""
+	if fi, err := os.Stat(s.updFile(".update-info")); err == nil && time.Since(fi.ModTime()) < 3*time.Minute {
+		if b, err := os.ReadFile(s.updFile(".update-info")); err == nil {
+			state, latest, _ = strings.Cut(strings.TrimSpace(string(b)), ":")
+			if state != "new" && state != "current" {
+				state, latest = "unknown", ""
+			}
+		}
+	}
+	writeJSON(w, 200, map[string]any{"docker": s.updaterAlive(), "version": version.V, "status": st, "state": state, "latest": latest})
 }
 
 func (s *Server) handleUpdaterRun(w http.ResponseWriter, r *http.Request) {

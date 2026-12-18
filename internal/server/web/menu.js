@@ -103,12 +103,17 @@ async function showSettings() {
 }
 
 // ---- About: version, and "Update now" for the Docker install (asks the updater service, see selfupdate.go) ----
+// The button is lit only when the updater says a newer version is published; the page re-asks every minute.
 async function showAbout() {
   setNav("about"); clearInterval(timer);
-  const v = (await api("api/updater")), msg = h("div", { class: "mute" }), btn = h("button", { class: "primary" }, "Update now");
+  let v = await api("api/updater"), busy = false;
+  const msg = h("div", { class: "mute" }), line = h("p", {}), btn = h("button", { class: "primary" }, "Update now");
   const TEXT = { checking: "Checking for an update…", uptodate: "Up to date.", updating: "Updating… the server restarts for about a minute, then this page reloads.", done: "Updated. Reloading…" };
   const show = st => { msg.textContent = st.startsWith("failed:") ? "Update failed: " + (st.slice(7) || "see the updater log") : TEXT[st] || ""; };
-  let busy = false;
+  const draw = () => {
+    line.textContent = v.state === "new" ? "Update available: v" + v.latest : v.state === "current" ? "Up to date (v" + v.version + ")" : "Can't check right now";
+    btn.disabled = busy || v.state !== "new";
+  };
   async function poll() { // the server is down for a minute during a swap, so errors just mean "keep waiting"
     for (let n = 0; n < 150; n++) {
       await new Promise(r => setTimeout(r, 2000));
@@ -116,13 +121,15 @@ async function showAbout() {
       if (u.version !== v.version) { show("done"); setTimeout(() => location.reload(), 1000); return; }
       show(u.status); if (["uptodate", "done"].includes(u.status) || u.status.startsWith("failed:")) break;
     }
-    busy = false; btn.disabled = false;
+    busy = false; draw();
   }
   btn.onclick = async () => {
-    if (busy) return; busy = true; btn.disabled = true; show("checking");
-    try { await api("api/updater/run", {}); poll(); } catch (e) { msg.textContent = e.message; busy = false; btn.disabled = false; }
+    if (busy) return; busy = true; draw(); show("checking");
+    try { await api("api/updater/run", {}); poll(); } catch (e) { msg.textContent = e.message; busy = false; draw(); }
   };
+  draw();
+  timer = setInterval(async () => { if (busy) return; try { v = await api("api/updater"); } catch { v.state = "unknown"; } draw(); }, 60000);
   app.replaceChildren(h("div", { class: "card" }, h("h2", {}, "About Tether"), h("p", {}, "Version " + v.version),
-    v.docker ? h("div", {}, h("p", { class: "mute" }, "The server also checks for a new version by itself every few hours."), btn, msg)
+    v.docker ? h("div", {}, line, btn, msg)
       : h("p", { class: "mute" }, "Manual update only: this server is not running the Docker updater. See docs/install/upgrade-server.md.")));
 }

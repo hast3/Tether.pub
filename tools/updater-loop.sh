@@ -17,9 +17,19 @@ now() {
   out=$(auto-update.sh 2>&1); echo "$out"
   case "$out" in *"updated "*) echo done > $st;; *) fail "$out";; esac
 }
-last=0
+# What the About page shows: is a newer version published? (same source auto-update.sh uses: the repo's branch)
+info() {
+  b=$(git rev-parse --abbrev-ref HEAD)
+  if ! git fetch -q origin "$b" 2>/dev/null; then echo error > data/.update-info
+  elif [ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ]; then echo "current:$(tr -d '
+ ' < internal/version/VERSION)" > data/.update-info
+  else echo "new:$(git show FETCH_HEAD:internal/version/VERSION | tr -d '
+ ')" > data/.update-info; fi
+}
+last=0; lastinfo=0
 while :; do
   t=$(date +%s)
+  if [ $((t-lastinfo)) -ge 30 ]; then info; lastinfo=$t; fi
   if [ -f data/.update-now ]; then now; last=$t
   elif [ $((t-last)) -ge $((${UPDATE_HOURS:-6}*3600)) ]; then auto-update.sh; last=$t
   else sleep 5; continue; fi

@@ -28,6 +28,18 @@ func TestUpdaterNowOnlyWithDockerUpdater(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `"status":"checking"`) || !strings.Contains(w.Body.String(), `"docker":true`) {
 		t.Fatal(w.Body.String())
 	}
+	os.WriteFile(filepath.Join(s.dir, ".update-info"), []byte("new:9.9.9"), 0o644)
+	w = httptest.NewRecorder()
+	s.handleUpdaterGet(w, httptest.NewRequest("GET", "/api/updater", nil))
+	if !strings.Contains(w.Body.String(), `"state":"new"`) || !strings.Contains(w.Body.String(), `"latest":"9.9.9"`) {
+		t.Fatal(w.Body.String())
+	}
+	os.WriteFile(filepath.Join(s.dir, ".update-info"), []byte("error"), 0o644)
+	w = httptest.NewRecorder()
+	s.handleUpdaterGet(w, httptest.NewRequest("GET", "/api/updater", nil))
+	if !strings.Contains(w.Body.String(), `"state":"unknown"`) {
+		t.Fatal(w.Body.String())
+	}
 	// not reachable without a session
 	w = httptest.NewRecorder()
 	s.authed(s.handleUpdaterRun)(w, httptest.NewRequest("POST", "/api/updater/run", nil))
