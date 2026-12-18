@@ -1,4 +1,17 @@
-# Storage (Synology NAS, Linux hosts)
+# Storage (Synology NAS, TrueNAS, Linux hosts)
+
+## TrueNAS (CORE and SCALE) — untested on a real box
+
+Tether reads TrueNAS through its REST API (`/api/v2.0`) with an API key. Read-only (it only asks for lists and disk temperatures).
+
+1. In TrueNAS: user menu (top right) > **API Keys** > Add. Copy the key (shown once). Use an admin user's key.
+2. In Tether: Storage > Add > Type **TrueNAS**, an address such as `truenas.example.org` (https, port 443 assumed), leave the username empty, paste the key as the secret, and tick "Accept a self-signed certificate" if needed.
+3. You get: pools (health, scrub or resilver running, used of total), the first-level datasets and zvols (used of used+available), disks (size, temperature) and the open **alerts** (warning or worse, not dismissed). An alert that names a pool or disk goes on it; the rest show as one "TrueNAS alerts" pool row. Normal storage alerts then fire from those health words.
+
+**This adapter was written from the TrueNAS API documentation and has never run against a real TrueNAS.** If it fails, send back: the TrueNAS version (CORE 13.x or SCALE 24.x/25.x), the exact red error text on the card, and the output of these three commands from any computer (replace the address and key; this shows no password, but blank out the key before sending):
+`curl -k -H "Authorization: Bearer KEY" https://ADDRESS/api/v2.0/pool` and the same for `/api/v2.0/disk` and `/api/v2.0/alert/list` (the first 30 lines are enough). Known risk: newer SCALE releases are removing the REST API; the card then says "no /api/v2.0/...".
+
+---
 
 Tether reads pools, volumes and disks from a Synology NAS through the DSM web API. It only reads: the calls are
 sign in, read the storage list, sign out. It cannot change anything on the NAS.

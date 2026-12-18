@@ -149,10 +149,11 @@ func TestEveryChannelTypeReachesItsStandIn(t *testing.T) {
 	if h := by["discord"]; !strings.Contains(h.body, `"content"`) {
 		t.Fatalf("discord: %+v", h)
 	}
-	for _, k := range []string{"slack", "teams"} {
-		if h := by[k]; !strings.Contains(h.body, `"text"`) {
-			t.Fatalf("%s: %+v", k, h)
-		}
+	if h := by["slack"]; !strings.Contains(h.body, `"text"`) {
+		t.Fatalf("slack: %+v", h)
+	}
+	if h := by["teams"]; !strings.Contains(h.body, `application/vnd.microsoft.card.adaptive`) || !strings.Contains(h.body, "test message") {
+		t.Fatalf("teams needs an Adaptive Card message: %+v", h)
 	}
 	if h := by["generic"]; !strings.Contains(h.body, `"source":"tether"`) || h.ctype != "application/json" {
 		t.Fatalf("webhook: %+v", h)

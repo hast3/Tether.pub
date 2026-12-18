@@ -18,8 +18,10 @@ const MENU = [
 ];
 const menuOpen = on => document.body.classList.toggle("hmenu", on);
 
+const WIDE_PAGES = ["storage", "hypervisors", "network", "updates", "scripts", "alerts", "automations", "kb", "audit"];
 function setNav(active) {
-  app.className = ""; // a page may widen itself (the Overview)
+  headingAnim(active); // heading-anim.js: small animation beside the heading
+  app.className = WIDE_PAGES.includes(active) ? "wide" : ""; // list and card pages use the full width; forms (settings, credentials, tokens, password) stay narrow
   const drawer = document.getElementById("hmore");
   drawer.replaceChildren(...MENU.map(([id, label, icon, fn]) => fn
     ? h("button", { class: id === active ? "on" : "", onclick: () => { menuOpen(false); fn(); } }, ic(icon, 18), label)

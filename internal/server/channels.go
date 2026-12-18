@@ -6,6 +6,8 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/smtp"
@@ -158,8 +160,9 @@ func postOut(c channel, target, ctype, body string, hdr map[string]string) strin
 		return "failed: " + redact(err.Error(), c.secret, target)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return fmt.Sprintf("failed: server said %d", resp.StatusCode)
+	if resp.StatusCode/100 != 2 { // the start of the reply usually says why (bad chat id, bad topic, expired webhook)
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
+		return fmt.Sprintf("failed: server said %d %s", resp.StatusCode, redact(string(b), c.secret, target))
 	}
 	return "sent"
 }
@@ -186,9 +189,17 @@ func sendChannel(c channel, text string) string {
 			h["Authorization"] = "Bearer " + c.secret
 		}
 		return postOut(c, strings.TrimRight(c.Cfg["url"], "/")+"/"+url.PathEscape(c.Cfg["topic"]), "text/plain", text, h)
-	case "discord":
+	case "discord": // Discord rejects content over 2000 characters
+		if r := []rune(text); len(r) > 2000 {
+			text = string(r[:1999]) + "…"
+		}
 		return postOut(c, c.secret, "application/json", jsonBody(map[string]string{"content": text}), nil)
-	case "slack", "teams":
+	case "teams": // Teams Workflows webhooks (the old connectors are retired) only accept a message with an Adaptive Card
+		card := map[string]any{"type": "AdaptiveCard", "version": "1.4", "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+			"body": []any{map[string]any{"type": "TextBlock", "text": text, "wrap": true}}}
+		return postOut(c, c.secret, "application/json", jsonBody(map[string]any{"type": "message",
+			"attachments": []any{map[string]any{"contentType": "application/vnd.microsoft.card.adaptive", "content": card}}}), nil)
+	case "slack":
 		return postOut(c, c.secret, "application/json", jsonBody(map[string]string{"text": text}), nil)
 	case "webhook":
 		return postOut(c, c.secret, "application/json", jsonBody(map[string]any{"source": "tether", "text": text, "time": now()}), nil)
@@ -247,7 +258,7 @@ func sendMail(c channel, text string) string {
 	if err != nil {
 		return fail(err)
 	}
-	subj := strings.NewReplacer("\r", " ", "\n", " ").Replace(short(text, 80))
+	subj := mime.QEncoding.Encode("utf-8", short(text, 80)) // short() already removes line breaks; Q-encoding keeps non-ASCII legal
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n", from, strings.Join(to, ", "), subj, time.Now().Format(time.RFC1123Z), text)
 	if _, err = w.Write(b.Bytes()); err != nil {

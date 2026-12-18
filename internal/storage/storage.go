@@ -53,12 +53,14 @@ type Provider interface {
 }
 
 // "agent" is a Linux host reporting through its Tether agent (no login; Host is the machine id).
-var Types = []string{"synology", "agent", "snmp"}
+var Types = []string{"synology", "agent", "snmp", "truenas"}
 
 func New(c Config) (Provider, error) {
 	switch c.Type {
 	case "synology":
 		return &synology{c}, nil
+	case "truenas":
+		return &truenas{c}, nil
 	case "snmp":
 		return &snmpSource{c}, nil
 	}

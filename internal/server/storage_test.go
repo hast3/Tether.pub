@@ -30,7 +30,7 @@ func TestStorageConnectionsAndAlerts(t *testing.T) {
 		s.handleSaveStorage(rec, httptest.NewRequest("POST", "/api/storage", strings.NewReader(body)))
 		return rec
 	}
-	if save(`{"name":"x","type":"truenas","host":"h","username":"u","secret":"s"}`).Code != 400 {
+	if save(`{"name":"x","type":"qnap","host":"h","username":"u","secret":"s"}`).Code != 400 {
 		t.Fatal("unknown type must be refused")
 	}
 	if save(`{"name":"x","type":"synology","host":"h h","username":"u","secret":"s"}`).Code != 400 {

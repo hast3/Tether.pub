@@ -118,7 +118,7 @@ func (s *Server) handleSaveStorage(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case !known:
-		http.Error(w, "Type must be synology, agent or snmp", 400)
+		http.Error(w, "Type must be synology, truenas, agent or snmp", 400)
 	case in.Name == "" || len(in.Name) > 60:
 		http.Error(w, "Name is required (up to 60 characters)", 400)
 	case in.Type == "agent": // a Linux host reporting through its agent: Host is the machine id, no login is stored
@@ -134,7 +134,7 @@ func (s *Server) handleSaveStorage(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]string{"id": id})
 	case !hvHost.MatchString(in.Host):
 		http.Error(w, "Address: a name or address such as nas.example.org or 192.0.2.20:5001", 400)
-	case (in.Username == "" && in.Type != "snmp") || in.Secret == "" || len(in.Secret) > 500 || len(in.Username) > 200 || strings.ContainsAny(in.Secret+in.Username, "\r\n\x00"):
+	case (in.Username == "" && in.Type != "snmp" && in.Type != "truenas") || in.Secret == "" || len(in.Secret) > 500 || len(in.Username) > 200 || strings.ContainsAny(in.Secret+in.Username, "\r\n\x00"):
 		http.Error(w, "Username and password are required, without line breaks", 400)
 	default:
 		id := randToken(6)

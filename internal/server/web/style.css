@@ -132,7 +132,7 @@ main:has(.mgrid){max-width:none;padding:10px 12px}
 .rackbox{overflow:auto;border:1px solid var(--line);border-radius:10px;background:#14161a;max-width:100%}
 .rackbox svg{display:block}
 /* Overview: free canvas + pop-out (side panel on a PC, bottom sheet on a phone) */
-main.wide{max-width:none}
+main.wide{max-width:none}main.wide form.card{max-width:640px}
 .ovwrap{display:flex;gap:12px;align-items:flex-start}
 .ovscroll{flex:1;min-width:0;overflow:auto;max-height:calc(100vh - 150px);border:1px solid var(--line);border-radius:10px;background:var(--card)}
 .ovcanvas{position:relative;background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:20px 20px}
