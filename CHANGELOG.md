@@ -1,5 +1,8 @@
 # Release notes
 
+## 0.0.101
+- About: the Update now button is lit only when a newer version is published. It says "Up to date (vX)" or "Update available: vY", or "Can't check right now" with the button off. The updater checks about every 30 seconds and the page re-reads every minute.
+
 ## 0.0.100
 - New About page (menu): shows the version and, on the Docker install, an Update now button that makes the updater check and apply an update straight away (it shows checking, up to date or updating, then reloads). Without the Docker updater it says manual update only. The 6-hour check is unchanged.
 
