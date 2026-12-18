@@ -42,6 +42,7 @@ type live struct {
 
 type Server struct {
 	db        *sql.DB
+	dir       string // data folder (next to the database)
 	secure    bool // cookies get the Secure flag when serving TLS
 	mu        sync.Mutex
 	tickets   map[string]ticket // password-ok, waiting for TOTP
@@ -72,7 +73,7 @@ func New(dbPath string, secure bool) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{key: key, db: db, secure: secure, tickets: map[string]ticket{}, fails: map[string]*failure{}, liveState: map[string]*live{}, wstate: map[string]*wstat{}}
+	s := &Server{dir: filepath.Dir(dbPath), key: key, db: db, secure: secure, tickets: map[string]ticket{}, fails: map[string]*failure{}, liveState: map[string]*live{}, wstate: map[string]*wstat{}}
 	if err := s.bootstrapAdmin(); err != nil {
 		return nil, err
 	}
@@ -110,6 +111,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]string{"version": version.V})
 	})
+	mux.HandleFunc("GET /api/updater", s.authed(s.handleUpdaterGet))
+	mux.HandleFunc("POST /api/updater/run", s.authed(s.handleUpdaterRun))
 	mux.HandleFunc("GET /api/machines", s.authedOrToken(s.handleMachines))
 	mux.HandleFunc("POST /api/machines/{id}/exec", s.authedOrToken(s.handleExec))
 	mux.HandleFunc("GET /api/commands/{id}", s.authedOrToken(s.handleCommand))

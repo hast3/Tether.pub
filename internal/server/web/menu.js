@@ -8,6 +8,7 @@ const MENU = [
   ["MORE"],
   ["audit", "Audit log", "audit", () => go("audit")],
   ["tokens", "API tokens", "tokens", () => go("tokens")],
+  ["about", "About", "update", () => go("about")],
   ["PREFERENCES"],
   ["themes", "Themes", "themes", () => openThemes()],
   ["credentials", "Credentials", "key", () => go("credentials")],
@@ -99,4 +100,29 @@ async function showSettings() {
     } catch (e) { err.textContent = e.message; }
   };
   app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Settings")), await notifyCards(), form);
+}
+
+// ---- About: version, and "Update now" for the Docker install (asks the updater service, see selfupdate.go) ----
+async function showAbout() {
+  setNav("about"); clearInterval(timer);
+  const v = (await api("api/updater")), msg = h("div", { class: "mute" }), btn = h("button", { class: "primary" }, "Update now");
+  const TEXT = { checking: "Checking for an update…", uptodate: "Up to date.", updating: "Updating… the server restarts for about a minute, then this page reloads.", done: "Updated. Reloading…" };
+  const show = st => { msg.textContent = st.startsWith("failed:") ? "Update failed: " + (st.slice(7) || "see the updater log") : TEXT[st] || ""; };
+  let busy = false;
+  async function poll() { // the server is down for a minute during a swap, so errors just mean "keep waiting"
+    for (let n = 0; n < 150; n++) {
+      await new Promise(r => setTimeout(r, 2000));
+      let u; try { u = await api("api/updater"); } catch { continue; }
+      if (u.version !== v.version) { show("done"); setTimeout(() => location.reload(), 1000); return; }
+      show(u.status); if (["uptodate", "done"].includes(u.status) || u.status.startsWith("failed:")) break;
+    }
+    busy = false; btn.disabled = false;
+  }
+  btn.onclick = async () => {
+    if (busy) return; busy = true; btn.disabled = true; show("checking");
+    try { await api("api/updater/run", {}); poll(); } catch (e) { msg.textContent = e.message; busy = false; btn.disabled = false; }
+  };
+  app.replaceChildren(h("div", { class: "card" }, h("h2", {}, "About Tether"), h("p", {}, "Version " + v.version),
+    v.docker ? h("div", {}, h("p", { class: "mute" }, "The server also checks for a new version by itself every few hours."), btn, msg)
+      : h("p", { class: "mute" }, "Manual update only: this server is not running the Docker updater. See docs/install/upgrade-server.md.")));
 }

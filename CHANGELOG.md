@@ -1,5 +1,8 @@
 # Release notes
 
+## 0.0.100
+- New About page (menu): shows the version and, on the Docker install, an Update now button that makes the updater check and apply an update straight away (it shows checking, up to date or updating, then reloads). Without the Docker updater it says manual update only. The 6-hour check is unchanged.
+
 ## 0.0.99
 - Each page heading has a small animated picture beside it that plays once when you open the page (spotlight, desktop and server, drives, bell and so on). It follows the theme colours and stays still if the device asks for reduced motion.
 - Layout: Storage, Hosts, Network, Updates, Knowledge, Alerts, Automations, Scripts and the Audit log now use the full page width like the Overview; their add-forms stay 640px wide. Settings, Credentials, API tokens and Change password stay narrow.

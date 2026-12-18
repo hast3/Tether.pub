@@ -1,6 +1,5 @@
 # Updater service (see docker-compose.yml): checks the repo every UPDATE_HOURS and runs tools/auto-update.sh.
 FROM docker:cli
 RUN apk add --no-cache git curl tar findutils && git config --global --add safe.directory '*'
-COPY tools/auto-update.sh /usr/local/bin/auto-update.sh
-# Afterwards rebuild this service itself, so a new auto-update.sh takes over (a no-op if nothing changed).
-CMD ["sh", "-c", "while :; do auto-update.sh; docker compose up -d --build updater; sleep $((${UPDATE_HOURS:-6}*3600)); done"]
+COPY tools/auto-update.sh tools/updater-loop.sh /usr/local/bin/
+CMD ["sh", "/usr/local/bin/updater-loop.sh"]

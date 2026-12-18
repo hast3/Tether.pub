@@ -1,0 +1,46 @@
+package server
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/hast3/tether/internal/version"
+)
+
+// About page "Update now" (Docker install). The server and the updater service share the data folder:
+// the server drops data/.update-now, the updater (tools/updater-loop.sh) picks it up within seconds, runs the
+// same update as its timer, and writes the outcome to data/.update-status. data/.updater-alive is its heartbeat,
+// so no heartbeat = no Docker updater = "manual update only".
+
+func (s *Server) updFile(n string) string { return filepath.Join(s.dir, n) }
+
+func (s *Server) updaterAlive() bool {
+	fi, err := os.Stat(s.updFile(".updater-alive"))
+	return err == nil && time.Since(fi.ModTime()) < 30*time.Second
+}
+
+func (s *Server) handleUpdaterGet(w http.ResponseWriter, r *http.Request) {
+	st := ""
+	if _, err := os.Stat(s.updFile(".update-now")); err == nil {
+		st = "checking" // asked, not picked up yet
+	} else if b, err := os.ReadFile(s.updFile(".update-status")); err == nil {
+		st = strings.TrimSpace(string(b))
+	}
+	writeJSON(w, 200, map[string]any{"docker": s.updaterAlive(), "version": version.V, "status": st})
+}
+
+func (s *Server) handleUpdaterRun(w http.ResponseWriter, r *http.Request) {
+	if !s.updaterAlive() {
+		http.Error(w, "manual update only: the Docker updater is not running", 409)
+		return
+	}
+	if err := os.WriteFile(s.updFile(".update-now"), []byte("1"), 0o644); err != nil {
+		http.Error(w, "could not ask the updater", 500)
+		return
+	}
+	s.audit(user(r), "server.update.now", "asked the updater to check and apply an update now", clientIP(r))
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
