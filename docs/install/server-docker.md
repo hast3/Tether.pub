@@ -4,6 +4,8 @@ The server is the one computer that shows the dashboard. Install it once. Machin
 
 **Tested status:** these are the same commands used to deploy a running Tether server. The compose file and Dockerfile were read line by line; a from-scratch run on a clean host was not repeated while writing this guide. The first-run log lines below were captured from a real server start.
 
+**Root or not:** commands here are written for a root shell (a fresh Debian install has no `sudo`). If you are a normal user, put `sudo` in front of `docker` and of the install commands.
+
 ## What you need
 - A computer that stays on, with **Docker Engine and the Compose plugin**. Check: `docker compose version`. It should print `Docker Compose version v2...`. If the command is not found, install Docker first: https://docs.docker.com/engine/install/
 - `git`. Check: `git --version`.
@@ -14,10 +16,10 @@ The server is the one computer that shows the dashboard. Install it once. Machin
 
 **1. Get the code.**
 
-    git clone https://github.com/hast3/Tether.pub.git Tether
-    cd Tether
+    git clone https://github.com/hast3/Tether.pub.git
+    cd Tether.pub
 
-You should see `Cloning into 'Tether'...` and end up in a folder holding `docker-compose.yml`. (If the repository is private, sign in to GitHub on this computer first.)
+You should see `Cloning into 'Tether.pub'...` and end up in a folder holding `docker-compose.yml`. (If the repository is private, sign in to GitHub on this computer first.)
 
 **2. Make your settings file.** `.env` is your config. It is not part of the code and git ignores it. See [configuration](../configuration.md).
 

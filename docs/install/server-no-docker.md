@@ -13,8 +13,8 @@ Use this on a computer without Docker. You build three programs once with Go, th
 
 **1. Get the code.**
 
-    git clone https://github.com/hast3/Tether.pub.git Tether
-    cd Tether
+    git clone https://github.com/hast3/Tether.pub.git
+    cd Tether.pub
 
 **2. Build.** The server needs the two agent programs in the same folder, because machines download their agent from the server.
 

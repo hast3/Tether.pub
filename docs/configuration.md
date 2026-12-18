@@ -68,7 +68,7 @@ Agent options (`tether-agent --help`): `--server`, `--token` (enrol), `--install
 
 Copy while the server is stopped, so the database is complete:
 
-    cd Tether
+    cd Tether.pub
     docker compose stop
     sudo tar -czf ../tether-backup-$(date +%Y%m%d).tgz data .env
     docker compose start

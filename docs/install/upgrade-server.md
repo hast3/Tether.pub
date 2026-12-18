@@ -10,7 +10,7 @@ An upgrade replaces the **program**. Your **settings** (`.env`) and **data** (th
 ## Docker
 **1. Back up first** (about a minute of downtime; stopping gives a clean copy of the database):
 
-    cd Tether
+    cd Tether.pub
     docker compose stop
     sudo tar -czf ../tether-data-backup-$(date +%Y%m%d).tgz data .env
     docker compose start

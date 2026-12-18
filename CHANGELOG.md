@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.0.93.4
+- Install docs: written for a root shell (a fresh Debian has no `sudo`), with a note for normal users. The clone now goes into the `Tether.pub` folder and every `cd` matches. Proxmox LXC: says to tick Nesting and keyctl, unprivileged first, privileged as the fallback (not tested by us).
+- The Linux agent installer now installs `sudo` itself when it is missing, instead of stopping.
+
 ## 0.0.93.3
 - Fix: the updater service could not find the repo ("not a git repository", "fetch failed"). It now works from the mounted folder. After `git pull`, run `docker compose up -d --build` once; the log (`docker compose logs updater`) should say "up to date".
 
