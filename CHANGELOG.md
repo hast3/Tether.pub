@@ -1,5 +1,8 @@
 # Release notes
 
+## Unreleased
+- Optional server self-update (Docker): `tools/auto-update.sh` on a cron line builds the new version first, backs up, swaps, and rolls back if the new server does not start. Off until you add the cron line; see docs/install/upgrade-server.md.
+
 ## 0.0.93.1
 - Main pages (Overview, Endpoints, Storage, Hosts, Knowledge, Alerts, Automations, Scripts) now sit in a tab bar across the top; the menu keeps the rest. Machines is renamed Endpoints. Page change only: agents do not update.
 

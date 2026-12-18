@@ -37,6 +37,17 @@ It should print the new number, for example `{"version":"0.0.9"}` (use your PORT
 4. Start the server again (same command as before, or `sudo systemctl start tether`).
 5. Check `curl http://localhost:8080/api/version`.
 
+## Automatic updates (optional, Docker only)
+Off by default. `tools/auto-update.sh` does the steps above for you: it fetches the repo, **builds the new version first** (if the build fails nothing changes), then stops the server, saves `data` and `.env` to `../tether-auto-backups/` (the 5 newest are kept), starts the new version and waits for `/api/version` to answer. If it does not, it puts the old code back and rebuilds it, and does not retry that same commit. It does nothing if you edited tracked files. Agents then update themselves as usual. The server is down for about a minute during a swap.
+
+Turn it on once (as the user that runs Docker, in the Tether folder). This checks every night at 03:30:
+
+    ( crontab -l 2>/dev/null; echo "30 3 * * * $PWD/tools/auto-update.sh >> $PWD/data/auto-update.log 2>&1" ) | crontab -
+
+Check it works now: `tools/auto-update.sh --check` should print `up to date (<version>)` or `update waiting`. Read what it did with `tail data/auto-update.log`. Turn it off: `crontab -e` and delete that line.
+
+**Not tested on a real server yet:** the swap and rollback were run only against a stand-in Docker. Try it by hand once (`tools/auto-update.sh`) before trusting the schedule.
+
 ## What happens next
 - The dashboard page notices the change within about a minute and shows "Tether updated to vX, Reload". Click **Reload**.
 - Machines show a red tag "agent out of date (vX)" until their agent has updated itself. That normally clears within a few minutes after the server restarts.
