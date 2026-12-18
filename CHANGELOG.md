@@ -1,5 +1,8 @@
 # Release notes
 
+## 0.0.93.1
+- Main pages (Overview, Endpoints, Storage, Hosts, Knowledge, Alerts, Automations, Scripts) now sit in a tab bar across the top; the menu keeps the rest. Machines is renamed Endpoints. Page change only: agents do not update.
+
 ## 0.0.93
 - The always-refused machines and the player-gated VMs are now settings: `TETHER_ALWAYS_BLOCK` (default: Home Assistant names) and `TETHER_PLAYER_GATE` (default: none). Before this, one fixed name was also always blocked and gated; if you relied on it, add it to both settings in `.env` before restarting. An invalid pattern stops the server with a message.
 
