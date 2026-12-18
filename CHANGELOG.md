@@ -1,5 +1,8 @@
 # Release notes
 
+## 0.0.93.3
+- Fix: the updater service could not find the repo ("not a git repository", "fetch failed"). It now works from the mounted folder. After `git pull`, run `docker compose up -d --build` once; the log (`docker compose logs updater`) should say "up to date".
+
 ## 0.0.93.2
 - Server self-update (Docker): a new `updater` service in docker-compose.yml checks the repo every 6 hours (`UPDATE_HOURS` in `.env`), builds the new version first, backs up `data` and `.env`, swaps, and rolls back if the new server does not start. One-time step: `git pull` then `docker compose up -d`. No cron line. See docs/install/upgrade-server.md.
 

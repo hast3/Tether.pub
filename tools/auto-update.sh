@@ -6,7 +6,8 @@
 #   tools/auto-update.sh          update if the repo has a newer commit
 #   tools/auto-update.sh --check  only say whether one is waiting
 set -u
-cd "${TETHER_DIR:-$(dirname "$0")/..}" || exit 1
+# In the updater container the script lives in /usr/local/bin, so use the working dir (the mounted repo) when it is a repo.
+if [ -n "${TETHER_DIR:-}" ]; then cd "$TETHER_DIR" || exit 1; elif [ ! -e .git ]; then cd "$(dirname "$0")/.." || exit 1; fi
 PWD=$(pwd); export PWD # compose binds ./data by this host path, so the updater container mounts the repo at the same path
 log() { echo "$(date '+%F %T') auto-update: $*"; }
 mkdir -p data; exec 9>data/.auto-update.lock
