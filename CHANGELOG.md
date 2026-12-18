@@ -1,7 +1,7 @@
 # Release notes
 
-## Unreleased
-- Optional server self-update (Docker): `tools/auto-update.sh` on a cron line builds the new version first, backs up, swaps, and rolls back if the new server does not start. Off until you add the cron line; see docs/install/upgrade-server.md.
+## 0.0.93.2
+- Server self-update (Docker): a new `updater` service in docker-compose.yml checks the repo every 6 hours (`UPDATE_HOURS` in `.env`), builds the new version first, backs up `data` and `.env`, swaps, and rolls back if the new server does not start. One-time step: `git pull` then `docker compose up -d`. No cron line. See docs/install/upgrade-server.md.
 
 ## 0.0.93.1
 - Main pages (Overview, Endpoints, Storage, Hosts, Knowledge, Alerts, Automations, Scripts) now sit in a tab bar across the top; the menu keeps the rest. Machines is renamed Endpoints. Page change only: agents do not update.

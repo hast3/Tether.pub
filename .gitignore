@@ -6,3 +6,4 @@ tether-agent.json
 .env
 tools/deploy.env
 /agent.exe
+/auto-backups/

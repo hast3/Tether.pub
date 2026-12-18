@@ -37,16 +37,22 @@ It should print the new number, for example `{"version":"0.0.9"}` (use your PORT
 4. Start the server again (same command as before, or `sudo systemctl start tether`).
 5. Check `curl http://localhost:8080/api/version`.
 
-## Automatic updates (optional, Docker only)
-Off by default. `tools/auto-update.sh` does the steps above for you: it fetches the repo, **builds the new version first** (if the build fails nothing changes), then stops the server, saves `data` and `.env` to `../tether-auto-backups/` (the 5 newest are kept), starts the new version and waits for `/api/version` to answer. If it does not, it puts the old code back and rebuilds it, and does not retry that same commit. It does nothing if you edited tracked files. Agents then update themselves as usual. The server is down for about a minute during a swap.
+## Automatic updates (Docker)
+The `updater` service in `docker-compose.yml` keeps the server up to date. Every 6 hours it fetches the repo. If there is a newer commit it **builds the new version first** (if the build fails nothing changes), stops the server, saves `data` and `.env` to `auto-backups/` (the 5 newest are kept), starts the new version and waits for `/api/version` to answer. If it does not answer, it puts the old code back and rebuilds it, and does not retry that same commit. It does nothing if you edited tracked files. Agents then update themselves as usual. The server is down for about a minute during a swap.
 
-Turn it on once (as the user that runs Docker, in the Tether folder). This checks every night at 03:30:
+Turn it on once, in the Tether folder:
 
-    ( crontab -l 2>/dev/null; echo "30 3 * * * $PWD/tools/auto-update.sh >> $PWD/data/auto-update.log 2>&1" ) | crontab -
+    git pull
+    docker compose up -d
 
-Check it works now: `tools/auto-update.sh --check` should print `up to date (<version>)` or `update waiting`. Read what it did with `tail data/auto-update.log`. Turn it off: `crontab -e` and delete that line.
+Run `docker compose up -d` from the Tether folder itself (the updater needs that path). After that there is nothing to schedule or run by hand.
 
-**Not tested on a real server yet:** the swap and rollback were run only against a stand-in Docker. Try it by hand once (`tools/auto-update.sh`) before trusting the schedule.
+- Change how often it checks: add `UPDATE_HOURS=12` (any whole number of hours) to `.env`, then `docker compose up -d`.
+- See what it did: `docker compose logs --tail 20 updater`. Check now: `docker compose restart updater`.
+- Turn it off: `docker compose stop updater` (use `docker compose rm -sf updater` to remove it for good).
+- It needs access to the Docker socket (that is how it rebuilds the server), so only use it on a machine you trust with that.
+
+**Not tested on a real server yet:** the swap and rollback were run only against a stand-in Docker. Watch `docker compose logs updater` after the first update.
 
 ## What happens next
 - The dashboard page notices the change within about a minute and shows "Tether updated to vX, Reload". Click **Reload**.

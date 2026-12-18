@@ -8,3 +8,19 @@ services:
       - "${PORT:-8080}:${PORT:-8080}"
     volumes:
       - ./data:/data
+
+  # Keeps the server up to date: pulls the repo, rebuilds, backs up, rolls back if the new build fails.
+  # Needs the Docker socket and the Tether folder at the same path inside and outside (compose binds ./data by it).
+  updater:
+    build:
+      context: .
+      dockerfile: Dockerfile.updater
+    container_name: tether-updater
+    restart: always
+    working_dir: ${PWD}
+    environment:
+      UPDATE_HOURS: ${UPDATE_HOURS:-6}
+      TETHER_URL: http://tether:${PORT:-8080}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${PWD}:${PWD}
