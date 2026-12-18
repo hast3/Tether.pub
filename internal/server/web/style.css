@@ -7,7 +7,14 @@ h1{font-size:18px;margin:0;font-weight:600;display:flex;align-items:center;gap:8
 .ic{flex:none;vertical-align:middle}
 .lbl{display:inline-flex;align-items:center;gap:6px}
 button.lbl{display:inline-flex;align-items:center;gap:6px}
-nav button{margin-left:6px}
+nav{display:contents}
+nav #moreBtn{margin-left:6px}
+header{flex-wrap:wrap;gap:8px}
+#tabs{display:flex;gap:2px;flex:1 1 0;min-width:0;overflow-x:auto;scrollbar-width:thin;margin:0 8px}
+#tabs .tab{flex:none;white-space:nowrap;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;padding:8px 12px;min-height:40px;color:var(--mute);font-size:14px}
+#tabs .tab:hover{color:var(--text)}
+#tabs .tab.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+@media(max-width:700px){header>div:first-child{flex:1}#tabs{order:3;flex-basis:100%;margin:0 -8px}}
 main{max-width:960px;margin:0 auto;padding:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}

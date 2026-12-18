@@ -239,7 +239,7 @@ async function showMachine(id, tabId) {
   const tab = TABS.find(t => t.id === tabId) || TABS[0];
   const head = h("div"), vmslot = h("div"), panel = h("div");
   const tabs = h("div", { class: "tabs", role: "tablist" }, ...TABS.map(t => h("button", { class: "tab" + (t === tab ? " on" : ""), role: "tab", title: t.about, onclick: () => go(`machine/${id}/${t.id}`) }, ic(t.icon, 14), t.label)));
-  app.replaceChildren(h("button", { class: "link", style: "padding-left:0", onclick: () => go("machines") }, "‹ Back to machines"), head, vmslot, tabs, h("div", { class: "mute", style: "margin-bottom:10px" }, tab.about), panel);
+  app.replaceChildren(h("button", { class: "link", style: "padding-left:0", onclick: () => go("machines") }, "‹ Back to endpoints"), head, vmslot, tabs, h("div", { class: "mute", style: "margin-bottom:10px" }, tab.about), panel);
   let first = true;
   async function refresh() {
     let m, groups = []; try { [m, groups] = await Promise.all([getMachines().then(l => l.find(x => x.id == id)), api("api/groups")]); } catch { return; }

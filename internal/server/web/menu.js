@@ -1,19 +1,11 @@
 "use strict";
-// Top menu: a button in the header opens a drawer from the right.
-// Pages: Machines, Audit log, API tokens. Preferences: Themes, Credentials, Settings, Change password.
+// Header: a tab bar for the main pages (NAV_TABS), plus a menu button that opens a drawer from the right with the rest (MENU).
 
 // Placeholder page names, the one place to rename them. Not built yet: storage, backups, patching, map.
-const NAV = { overview: "Overview", machines: "Machines", storage: "Storage", hosts: "Hosts", backups: "Backups", patching: "Patching", map: "Map" };
+const NAV = { overview: "Overview", machines: "Endpoints", storage: "Storage", hosts: "Hosts", backups: "Backups", patching: "Patching", map: "Map" };
+const NAV_TABS = [["overview", NAV.overview], ["machines", NAV.machines], ["storage", NAV.storage], ["hypervisors", NAV.hosts], ["kb", "Knowledge"], ["alerts", "Alerts"], ["automations", "Automations"], ["scripts", "Scripts"]];
 const MENU = [
-  ["PAGES"],
-  ["overview", NAV.overview, "overview", () => go("overview")],
-  ["machines", NAV.machines, "machines", () => go("machines")],
-  ["alerts", "Alerts", "bell", () => go("alerts")],
-  ["scripts", "Scripts", "terminal", () => go("scripts")],
-  ["automations", "Automations", "update", () => go("automations")],
-  ["kb", "Knowledge", "history", () => go("kb")],
-  ["hypervisors", NAV.hosts, "vm", () => go("hypervisors")],
-  ["storage", NAV.storage, "nas", () => go("storage")],
+  ["MORE"],
   ["audit", "Audit log", "audit", () => go("audit")],
   ["tokens", "API tokens", "tokens", () => go("tokens")],
   ["PREFERENCES"],
@@ -32,7 +24,9 @@ function setNav(active) {
   drawer.replaceChildren(...MENU.map(([id, label, icon, fn]) => fn
     ? h("button", { class: id === active ? "on" : "", onclick: () => { menuOpen(false); fn(); } }, ic(icon, 18), label)
     : h("div", { class: "dsec" }, id)));
-  nav.replaceChildren(h("button", { id: "moreBtn", class: "link lbl", "aria-label": "Menu", "aria-expanded": "false", onclick: e => { e.stopPropagation(); menuOpen(!document.body.classList.contains("hmenu")); } }, ic("menu", 22)));
+  const tabs = h("div", { id: "tabs", role: "tablist" }, ...NAV_TABS.map(([id, label]) => h("button", { class: "tab" + (id === active ? " on" : ""), role: "tab", "aria-selected": String(id === active), onclick: () => go(id) }, label)));
+  nav.replaceChildren(tabs, h("button", { id: "moreBtn", class: "link lbl", "aria-label": "Menu", "aria-expanded": "false", onclick: e => { e.stopPropagation(); menuOpen(!document.body.classList.contains("hmenu")); } }, ic("menu", 22)));
+  tabs.querySelector(".on")?.scrollIntoView({ inline: "center", block: "nearest" });
 }
 document.getElementById("hscrim").onclick = () => menuOpen(false);
 addEventListener("keydown", e => { if (e.key === "Escape") menuOpen(false); });

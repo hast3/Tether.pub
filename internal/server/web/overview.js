@@ -245,7 +245,7 @@ async function showOverview() {
     sumEl.replaceChildren(
       h("div", { class: "ovtiles" },
         tile("s-" + S.word, "Health", { ok: "All OK", warn: "Attention", bad: "Problem", unknown: "Checking" }[S.word], `${hl.ok} ok · ${hl.warn} warn · ${hl.bad} bad`),
-        tile(mt.off ? "s-bad" : "", "Machines", `${mt.on}/${mt.on + mt.off}`, mt.off ? `${mt.off} offline` : mt.rest ? `${mt.rest} off as usual` : "all online"),
+        tile(mt.off ? "s-bad" : "", NAV.machines, `${mt.on}/${mt.on + mt.off}`, mt.off ? `${mt.off} offline` : mt.rest ? `${mt.rest} off as usual` : "all online"),
         tile("", "Hosts and VMs", plural(S.hosts, "host"), `${S.vms.run} VMs running · ${S.vms.stop} stopped`),
         tile(S.upd.n ? "s-warn" : "", "Updates", S.upd.n, S.upd.n ? `machines waiting${S.upd.sec ? " · " + S.upd.sec + " security" : ""}` : "all up to date"),
         tile(S.st.n && S.attention.some(a => a.id[0] === "s") ? "s-warn" : "", "Storage", S.st.n ? (S.st.total ? Math.round(S.st.used * 100 / S.st.total) + "% used" : "-") : "none", S.st.n ? plural(S.st.n, "NAS") + (S.attention.some(a => a.id[0] === "s") ? " · needs attention" : " · healthy") : "none connected"),
