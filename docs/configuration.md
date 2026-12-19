@@ -36,7 +36,7 @@ Copy `.env.example` to `.env` and edit the copy. The template has every setting,
 
 After editing: Docker `docker compose up -d` (it recreates the container with the new values); without Docker restart the server with the same variables set.
 
-Command-line options of the server program (no Docker; in Docker the image fixes `--data /data`): `--addr` listen address, `--data` data folder (default `data` next to where you start it), `--tls-cert` and `--tls-key` your own certificate, `--reset-admin-password` print a new admin password and exit, `--setup-viewer` create or reset a read-only "viewer" login (prints its password and MFA secret) and exit.
+Command-line options of the server program (no Docker; in Docker the image fixes `--data /data`): `--addr` listen address, `--data` data folder (default `data` next to where you start it), `--tls-cert` and `--tls-key` your own certificate, `--reset-admin-password` print a new admin password and exit (two-step stays), `--reset-admin-mfa` clear the admin's two-step sign-in and recovery codes and exit (password stays; the next sign-in sets it up again), `--setup-viewer` create or reset a read-only "viewer" login (prints its password and MFA secret) and exit.
 
 ## 2. Settings inside the dashboard (stored in the data folder)
 Menu, **Settings** changes these (Menu, **Credentials** holds per-machine saved logins). They live in the database, so they are part of your data and survive upgrades. There is no file to edit.

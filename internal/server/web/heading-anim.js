@@ -31,6 +31,9 @@ const HEAD_ANIM = {
   kb: `<rect class="fc" x="24" y="8" width="19" height="30" rx="2"/><g class="unfold"><rect class="fc" x="5" y="8" width="19" height="30" rx="2"/>
     <path class="mu draw" pathLength="1" d="M10 16h9M10 22h9M10 28h6" style="--d:.8s"/></g>
     <path class="ac draw" pathLength="1" d="M29 16h9M29 22h9M29 28h6" style="--d:1s"/><path class="ac" d="M24 8v30"/>`,
+  // two chain links slide together and snap shut
+  links: `<g class="smackl"><rect class="ac fc" x="3" y="16" width="24" height="16" rx="8"/></g><g class="smackr"><rect class="fc" x="21" y="16" width="24" height="16" rx="8"/></g>
+    <path class="wn burst gone" d="M24 9v-5M17 10l-3-3M31 10l3-3M24 39v5M17 38l-3 3M31 38l3 3"/>`,
   // a bell rings
   alerts: `<path class="wn fade" d="M8 18q-3 6 0 12M40 18q3 6 0 12" style="--d:.5s"/><g class="wob"><path class="wn fc" d="M12 34c3-3 3-8 3-12a9 9 0 0 1 18 0c0 4 0 9 3 12z"/><path class="wn" d="M24 8V5M20 38a4 4 0 0 0 8 0"/></g>`,
   // a gear spins into place
@@ -62,8 +65,9 @@ const HEAD_ANIM = {
   function attach() {
     const id = want || shown;
     if (!id || !HEAD_ANIM[id]) return;
-    const hd = app.querySelector(".bar-row > strong, .login h2");
+    const hd = app.querySelector(".bar-row > strong, .bar-row > h2, .login h2"); // pageHead() draws an h2 (since 0.2.13 the selector only knew strong)
     if (!hd || hd.querySelector(".hanim")) return;
+    hd.querySelector(":scope > img.ic")?.remove(); // the animation replaces the still icon
     hd.insertAdjacentHTML("afterbegin", draw(id));
     // a heading redrawn later by a live refresh keeps the final pose instead of replaying
     if (want) { hd.firstChild.classList.add("play"); shown = want; want = null; }

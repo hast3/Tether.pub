@@ -1,5 +1,50 @@
 # Release notes
 
+## 0.2.29
+- The "Nginx" tag on a link now shows only when NPM says the link is behind it, not for every lock.
+
+## 0.2.28
+- Lock icons no longer need Nginx Proxy Manager: the server reads the TLS certificate of every https link and online endpoint itself. Green valid, amber under 30 days, red expired, days left on hover; unreadable or non-https gets no lock.
+
+## 0.2.27
+- Links: every enabled Nginx Proxy Manager host is now a link (11 added: ESXi, Home Assistant x2, Synology NAS, UniFi, Vaultwarden, Uptime Kuma, Homepage, Tether, API, Remote), grouped, each tagged nginx. Added to the live data, no code change.
+
+## 0.2.26
+- Endpoints cards: the Remote control button is now a compact outline button (orange border and text, no fill) on its own row, instead of a full-width solid one.
+
+## 0.2.25
+- Endpoints cards: Remote control is now its own full-width labelled button under the status line (44 px on a phone), instead of a small icon floating in the header row. The Open button stays at the right with the other small icons.
+- The Nginx Proxy Manager link now opens by its hostname.
+
+## 0.2.24
+- Links page redone to match the Endpoints cards: each tile shows the product icon (NPM, Synology, ESXi, Proxmox, Veeam, Home Assistant and about 30 more, stored in the app, never fetched), the name as the main line, the address under it, and an icon-only Open button. The letter is only the fallback, and Edit has an Icon choice per link. New links are placed at the end of their group.
+- Arrange button: drag tiles to any place and between groups, or use the arrow buttons (phone). The layout is saved on the server, so every device shows the same, and Reset layout puts it back. The Nginx lock stays on the tiles.
+
+## 0.2.23
+- The animated page-heading icons are back on every page. They stopped in 0.2.13 when the headings changed from a plain label to a title, which the animation no longer found. New animated icon for Links: two chain links slide together and snap shut.
+
+## 0.2.22
+- Endpoints cards: "Open", drive "Hide" and the "Edit" / "+ group" chips are now 32 px (bigger than the power row), always visible and lined up on the card edges.
+- Nginx lock: a link, or an Endpoints card, whose host is behind Nginx Proxy Manager shows a lock (green = valid certificate, amber under 14 days, red = expired or none), and link cards get an "Nginx" tag. Needs NPM connected on the Links page; until then a note says so.
+
+## 0.2.21
+- Endpoints cards, second pass: cards are at least 340 px wide (about 3 across on desktop, 1 on a phone). "Open" is an icon only (tooltip says Open). Drive "Hide" is a small icon. The "+ roles", "+ group" and "Edit" chips are small and appear when you hover or focus the card (faint on touch screens). Nothing removed.
+
+## 0.2.20
+- Endpoints cards: the machine name is now the biggest line (wraps to two lines before it is cut), with the status icons, "Open", and drive "Hide" smaller and quieter below or beside it. Cards are at least 300 px wide so the grid reflows on a phone. Nothing removed.
+
+## 0.2.19
+- Sign-in page: the Tether mark with a light tracing an endless loop (still when the device asks for reduced motion). "Forgot password / lost your phone?" opens the exact server commands for Docker and no Docker. Two-step set-up now gives 8 one-time recovery codes (shown once, copy or download, stored hashed); type one where the 6-digit number goes, once each. Settings > Recovery codes shows how many are left and makes a new set. New `tether-server --reset-admin-mfa` clears the admin two-step sign-in (password kept). No reset from the web page, on purpose.
+
+## 0.2.18
+- Links page: addresses, management interfaces and web UIs in collapsible groups, with search, tags, copy address, Open, and a secret scan (addresses only, never passwords). Admins edit, the viewer login reads. Read-only Nginx Proxy Manager connection (sealed login; test button; every 30 minutes): proxy hosts with certificate days, certificates without a host, and certificate and "NPM cannot be read" alerts. Tether sends only the login and two list reads to NPM.
+
+## 0.2.17
+- Customize the Endpoints cards: "Customize cards" in the page header picks which parts every card shows (VM controls, groups and roles, backup folders, Veeam, updates, CPU, memory, drives) and their order, with up/down buttons or drag, and Reset to default. The "⋯" on a card gives that one machine its own layout, with "Use global layout" to clear it. Saved on the server, so phone and desktop match. Hide a drive stays in the Drives part: per drive, remembered per machine.
+
+## 0.2.16
+- Groups are part of the Endpoints page: a chip bar under the heading (All, each group with its count, + New group). Click a chip to filter; "..." on a chip renames, recolours or deletes it (machines are never touched). Add machines from a card ("+ group"), with Select machines > Add to group, or by dragging a card onto a chip. The big Groups panel with its checkbox grid is gone; editors are one small popover that closes on Escape. Scripts and automations still target groups as before. Fixed the Oldest backup tile showing a junk value for a Veeam machine with no jobs.
+
 ## 0.2.15
 - Backups page reads Proxmox backups (read-only API token, nothing written): newest backup per VM and container from the backup storages (a Proxmox Backup Server added as a storage is included), last backup run from task history, 7-day dots, Needs a look box, and a plain "cannot tell" warning when the token cannot see backup runs. Four status icons (OK, stale, failed, none) on the status pills. Other free backup sources are assessed in docs/backup-sources.md.
 

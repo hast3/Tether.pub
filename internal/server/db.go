@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, pass_hash TEXT NOT NULL,
   totp_secret TEXT NOT NULL DEFAULT '', totp_confirmed INTEGER NOT NULL DEFAULT 0,
   totp_last_step INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS recovery_codes(
+  user_id INTEGER NOT NULL, code_hash TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id,code_hash));
 CREATE TABLE IF NOT EXISTS sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created INTEGER NOT NULL, last_seen INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(
@@ -55,6 +57,10 @@ func openDB(path string) (*sql.DB, error) {
 	if _, err = db.Exec(schemaAuto); err != nil {
 		return db, err
 	}
+	if _, err = db.Exec(schemaLinks); err != nil {
+		return db, err
+	}
+	db.Exec(`ALTER TABLE links ADD COLUMN icon TEXT NOT NULL DEFAULT ''`) // fails harmlessly once the column exists
 	if _, err = db.Exec(schemaHV); err != nil {
 		return db, err
 	}

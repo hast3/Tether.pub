@@ -145,15 +145,31 @@ func (s *Server) handleLoginTOTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var secret string
 	var last int64
-	s.db.QueryRow(`SELECT totp_secret,totp_last_step FROM users WHERE id=?`, t.userID).Scan(&secret, &last)
+	var wasConfirmed int
+	s.db.QueryRow(`SELECT totp_secret,totp_last_step,totp_confirmed FROM users WHERE id=?`, t.userID).Scan(&secret, &last, &wasConfirmed)
 	step, ok := verifyTOTP(secret, in.Code, last)
+	viaCode := false
+	if !ok && wasConfirmed == 1 && s.useRecoveryCode(t.userID, in.Code) { // a recovery code stands in for the phone, once
+		ok, viaCode = true, true
+	}
 	if !ok {
 		s.fail(keys...)
 		s.audit(t.name, "login.fail", "bad MFA code", ip)
 		http.Error(w, "invalid code", http.StatusUnauthorized)
 		return
 	}
-	s.db.Exec(`UPDATE users SET totp_confirmed=1,totp_last_step=? WHERE id=?`, step, t.userID)
+	resp := map[string]any{"user": t.name}
+	if !viaCode {
+		s.db.Exec(`UPDATE users SET totp_confirmed=1,totp_last_step=? WHERE id=?`, step, t.userID)
+		if wasConfirmed == 0 { // first set-up: hand out the recovery codes, shown once
+			if codes, err := s.newRecoveryCodes(t.userID); err == nil {
+				resp["codes"] = codes
+			}
+		}
+	} else {
+		resp["recovery_left"] = s.recoveryLeft(t.userID)
+		s.audit(t.name, "login.recovery", "signed in with a recovery code", ip)
+	}
 	s.mu.Lock()
 	delete(s.tickets, in.Ticket)
 	s.mu.Unlock()
@@ -163,7 +179,7 @@ func (s *Server) handleLoginTOTP(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", HttpOnly: true, Secure: s.secure || isHTTPS(r),
 		SameSite: http.SameSiteStrictMode, MaxAge: int(sessionMax.Seconds())})
 	s.audit(t.name, "login.ok", "", ip)
-	writeJSON(w, 200, map[string]string{"user": t.name})
+	writeJSON(w, 200, resp)
 }
 
 type ctxKey struct{}

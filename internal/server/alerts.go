@@ -212,6 +212,7 @@ func (s *Server) checkAlerts() {
 		}
 	}
 	s.checkWatches(t)
+	s.checkNPM(t)
 	for _, c := range s.tokenConditions(t) { // not about one machine: filed under "global"
 		s.raise("global", "Tether", c, t)
 	}

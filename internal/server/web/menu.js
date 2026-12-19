@@ -3,7 +3,7 @@
 
 // Placeholder page names, the one place to rename them. Not built yet: patching, map.
 const NAV = { overview: "Overview", machines: "Endpoints", storage: "Storage", network: "Network", hosts: "Hosts", backups: "Backups", patching: "Patching", map: "Map" };
-const NAV_TABS = [["overview", NAV.overview], ["machines", NAV.machines], ["storage", NAV.storage], ["network", NAV.network], ["updates", "Updates"], ["hypervisors", NAV.hosts], ["backups", NAV.backups], ["kb", "Knowledge"], ["alerts", "Alerts"], ["automations", "Automations"], ["scripts", "Scripts"]];
+const NAV_TABS = [["overview", NAV.overview], ["machines", NAV.machines], ["storage", NAV.storage], ["network", NAV.network], ["updates", "Updates"], ["hypervisors", NAV.hosts], ["backups", NAV.backups], ["kb", "Knowledge"], ["links", "Links"], ["alerts", "Alerts"], ["automations", "Automations"], ["scripts", "Scripts"]];
 const MENU = [
   ["MORE"],
   ["audit", "Audit log", "audit", () => go("audit")],
@@ -19,7 +19,7 @@ const MENU = [
 ];
 const menuOpen = on => document.body.classList.toggle("hmenu", on);
 
-const WIDE_PAGES = ["storage", "hypervisors", "backups", "network", "updates", "scripts", "alerts", "automations", "kb", "audit"];
+const WIDE_PAGES = ["storage", "hypervisors", "backups", "network", "updates", "scripts", "alerts", "automations", "kb", "links", "audit"];
 function setNav(active) {
   headingAnim(active); // heading-anim.js: small animation beside the heading
   app.className = WIDE_PAGES.includes(active) ? "wide" : ""; // list and card pages use the full width; forms (settings, credentials, tokens, password) stay narrow
@@ -104,7 +104,7 @@ async function showSettings() {
       ok.textContent = "Saved.";
     } catch (e) { err.textContent = e.message; }
   };
-  app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Settings")), await notifyCards(), form);
+  app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Settings")), await notifyCards(), form, await recoveryCard());
 }
 
 // ---- About: version, and "Update now" for the Docker install (asks the updater service, see selfupdate.go) ----

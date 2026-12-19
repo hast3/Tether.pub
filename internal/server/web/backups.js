@@ -75,7 +75,7 @@ async function showBackups() {
         h("div", {}, h("h2", { class: "lbl", style: "margin:0" }, "Veeam ", pill(v.level, { ok: "OK", warn: "Warning", bad: "Problem" }[v.level])), h("div", { class: "mute" }, "Read through the Veeam machine's agent, every 15 minutes"))),
         h("div", { class: "hbtns" }, h("button", { class: "hrefresh", onclick: load }, ic("restart", 16), " Refresh"))),
         h("div", { class: "stiles" }, tile("In a job", "machines", String(v.jobs.length), `${v.rows.length - v.jobs.length - (v.err ? 1 : 0)} not in any job`), tile("Backed up OK", "online", `${ok} of ${v.jobs.length}`, ok === v.jobs.length ? "all good" : v.jobs.length - ok + " need a look"),
-          tile("Oldest backup", "history", oldest ? ago(oldest) : "-", lim ? `limit ${lim} h` : ""), tile("Repositories", "hdd", String(repos.length), repos.map(r => r.Name).join(", ") || "none reported")),
+          tile("Oldest backup", "history", isFinite(oldest) && oldest ? ago(oldest) : "-", lim ? `limit ${lim} h` : ""), tile("Repositories", "hdd", String(repos.length), repos.map(r => r.Name).join(", ") || "none reported")),
         ...repos.map(r => h("div", { class: "mute", style: "margin-top:6px" }, `Backups kept: ${r.Name} · ${r.Host ? r.Host + ": " : ""}${r.Path}` + (r.Cap > 0 ? ` · ${gb(r.Free)} free of ${gb(r.Cap)}` : "")))));
       cards.push(h("div", { class: "card", style: "margin-bottom:12px" }, h("h2", { class: "lbl" }, ic("veeam", 18), "Machines"),
         h("div", { class: "bays nwwide" }, ...v.rows.filter(r => !r.v.err).map(r => h("div", { class: "bay " + (r.v.none ? "" : r.v.level), style: r.v.none ? "border-top-color:var(--line)" : "", title: r.v.job || "" },

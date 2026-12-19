@@ -44,7 +44,8 @@ var settingDefaults = map[string]string{
 	"telegram_chat":    "",   // chat id alerts go to (the bot token is a credential)
 	"exec_block":       "",   // machine names where Commands are refused, comma separated
 	"hidden_drives":    "",   // "machineid|mount" entries, comma separated: drives hidden on the cards and left out of disk alerts
-	"backup_omit":      "",  // machine ids left out of backups: no backup dot, info or alerts (set from the Backups tab)
+	"card_layout":      "",   // JSON {g:[fields],m:{machineid:[fields]}}: which parts each Endpoints card shows, and their order
+	"backup_omit":     "",  // machine ids left out of backups: no backup dot, info or alerts (set from the Backups tab)
 	"patch_ignore":     "",  // machine ids whose pending updates are shown grey, not as warnings (set from the Patching tab)
 }
 
@@ -201,7 +202,7 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, k+" must be a number from "+strconv.FormatInt(rg[0], 10)+" to "+strconv.FormatInt(rg[1], 10), 400)
 				return
 			}
-		} else if len(v) > 300 || strings.ContainsAny(v, "\r\n\x00") {
+		} else if len(v) > map[bool]int{true: 4000, false: 300}[k == "card_layout"] || strings.ContainsAny(v, "\r\n\x00") {
 			http.Error(w, k+" is too long or has line breaks", 400)
 			return
 		}

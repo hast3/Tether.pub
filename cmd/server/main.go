@@ -22,6 +22,7 @@ func main() {
 	cert := flag.String("tls-cert", "", "TLS certificate (omit to serve plain HTTP, e.g. behind a reverse proxy)")
 	key := flag.String("tls-key", "", "TLS key")
 	reset := flag.Bool("reset-admin-password", false, "set a new random admin password, print it and exit (MFA is kept)")
+	resetMFA := flag.Bool("reset-admin-mfa", false, "clear the admin's two-step sign-in and recovery codes so the next sign-in sets it up again (password is kept), then exit")
 	viewer := flag.Bool("setup-viewer", false, "create or reset the read-only 'viewer' login, print its password and MFA secret, and exit")
 	flag.Parse()
 
@@ -38,6 +39,13 @@ func main() {
 			log.Fatal(err)
 		}
 		fmt.Println("admin password:", pw)
+		return
+	}
+	if *resetMFA {
+		if err := s.ResetAdminMFA(); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("admin two-step sign-in cleared. Sign in with your password; you will set it up again.")
 		return
 	}
 	if *viewer {

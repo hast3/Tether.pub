@@ -50,6 +50,7 @@ type Server struct {
 	liveState map[string]*live
 	key       []byte                                         // encrypts saved credentials
 	wmu       sync.Mutex
+	npm       npmState // Nginx Proxy Manager read-only link (npm.go)
 	wstate    map[string]*wstat // last result of each watched service or certificate
 	notify    func(string) string                            // replaces the Telegram send (tests)
 	hostID    string                                         // the machine whose agent runs on the server host (see sameHost)
@@ -109,6 +110,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/me", s.authed(s.handleMe))
 	mux.HandleFunc("POST /api/logout", s.authed(s.handleLogout))
 	mux.HandleFunc("POST /api/password", s.authed(s.handleChangePassword))
+	mux.HandleFunc("GET /api/recovery-codes", s.authed(s.handleRecoveryStatus))
+	mux.HandleFunc("POST /api/recovery-codes", s.authed(s.handleRecoveryNew))
 	mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]string{"version": version.V})
 	})
@@ -215,6 +218,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/groups", s.authed(s.handleSaveGroup))
 	mux.HandleFunc("POST /api/groups/{id}/delete", s.authed(s.handleDeleteGroup))
 	mux.HandleFunc("POST /api/groups/{id}/member", s.authed(s.handleGroupMember))
+	mux.HandleFunc("GET /api/links", s.authed(s.handleLinks))
+	mux.HandleFunc("POST /api/links", s.authed(s.handleSaveLink))
+	mux.HandleFunc("GET /api/certs", s.authed(s.handleCerts))
+	mux.HandleFunc("POST /api/links/layout", s.authed(s.handleLinksLayout))
+	mux.HandleFunc("POST /api/links/layout/reset", s.authed(s.handleLinksLayoutReset))
+	mux.HandleFunc("POST /api/links/{id}/delete", s.authed(s.handleDeleteLink))
+	mux.HandleFunc("POST /api/npm", s.authed(s.handleSaveNPM))
+	mux.HandleFunc("POST /api/npm/test", s.authed(s.handleTestNPM))
+	mux.HandleFunc("POST /api/npm/refresh", s.authed(s.handleRefreshNPM))
+	mux.HandleFunc("POST /api/npm/delete", s.authed(s.handleDeleteNPM))
 	mux.HandleFunc("GET /api/kb", s.authed(s.handleKB))
 	mux.HandleFunc("POST /api/kb", s.authed(s.handleSaveKB))
 	mux.HandleFunc("POST /api/kb/{id}/reviewed", s.authed(s.handleReviewKB))

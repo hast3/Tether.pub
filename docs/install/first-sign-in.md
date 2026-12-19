@@ -13,7 +13,7 @@ Do this once after the server is running, then again every time you add machines
 1. Open the dashboard address (`http://<server address>:<PORT>/`).
 2. Type `admin` as the user name and paste the password from the log. Click **Continue**.
 3. The page now says **Set up two-step sign-in** and shows a square QR code. In your authenticator app choose "add account", scan the code. (Cannot scan? Click **Can't scan?** under the code and type the key shown into the app.)
-4. The app shows a 6-digit number that changes every 30 seconds. Type the current number into the **6-digit code** box and click **Sign in**. You should land on the **Endpoints** page, which says "No machines yet. Use Download agent."
+4. The app shows a 6-digit number that changes every 30 seconds. Type the current number into the **6-digit code** box and click **Sign in**. The page then shows **8 recovery codes, once**: click **Copy** or **Download**, keep them somewhere safe (not on this server), then **I saved them, continue**. You land on the **Endpoints** page, which says "No machines yet. Use Download agent."
 5. Change the password now: click the menu button (three lines, top right), then **Change password**. The new password must be at least 12 characters. After saving, you are signed out; sign in again with the new password and a fresh 6-digit number.
 
 Good to know: you are signed out after 30 minutes of doing nothing (and after 8 hours no matter what). Five wrong passwords or codes in a row from one address lock sign-in for 15 minutes.
@@ -52,5 +52,6 @@ Tether only reads your hypervisors until you add a separate `tether-ops` login (
 ## Troubleshooting
 - **Wrong password right after install**: the password is the one in the log, and it is case-sensitive. Reset it with the command in the server guide.
 - **"Two-step code" rejected**: your phone's clock is wrong, or the code expired; wait for the next number and type it again. Turn on automatic time on the phone and on the server.
-- **Lost the phone**: MFA cannot be turned off from the page. Stop the server, delete the database file `tether.db` (and `tether.db-wal`, `tether.db-shm`) in the data folder **only if you accept losing every machine, history and setting**, and start again for a fresh first run. (Resetting the password keeps MFA, so it does not help here.) This is the main gap in Tether's recovery today.
+- **Lost the phone, with a recovery code**: sign in with the password, then type one recovery code (like `1a2b-3c4d-5e6f-7a8b`) where the 6-digit number goes. Each code works once. Settings shows how many are left and **Make new recovery codes** replaces the set.
+- **Lost the phone, no recovery code**: on the server computer run `tether-server --data <data folder> --reset-admin-mfa` (Docker: `docker compose exec tether /app/tether-server --data /data --reset-admin-mfa`). Your password stays; the next sign-in sets up two-step again with a new QR code and new recovery codes. This cannot be done from the web page on purpose, so nobody without access to the server can take over. The sign-in page's **Forgot password / lost your phone?** link shows the same commands.
 - **The Linux command shows an error in red**: the server refused the request; the message says why.
