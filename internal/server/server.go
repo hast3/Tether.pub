@@ -79,6 +79,7 @@ func New(dbPath string, secure bool) (*Server, error) {
 	}
 	s.seedScripts()
 	s.migrateTelegram()
+	s.migrateAutomations()
 	return s, nil
 }
 
@@ -162,9 +163,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/watches/{id}/delete", s.authed(s.handleDeleteWatch))
 	mux.HandleFunc("GET /api/credentials", s.authed(s.handleCredentials))
 	mux.HandleFunc("POST /api/credentials", s.authed(s.handleSaveCredential))
+	mux.HandleFunc("POST /api/credentials/reveal", s.authed(s.handleRevealCredential))
 	mux.HandleFunc("POST /api/credentials/delete", s.authed(s.handleDeleteCredential))
 	mux.HandleFunc("GET /api/audit", s.authed(s.handleAudit))
 	mux.HandleFunc("GET /api/alerts", s.authed(s.handleAllAlerts))
+	mux.HandleFunc("POST /api/alerts/dismiss", s.authed(s.handleAlertDismiss))
 	mux.HandleFunc("GET /api/scripts", s.authed(s.handleScripts))
 	mux.HandleFunc("POST /api/scripts", s.authed(s.handleSaveScript))
 	mux.HandleFunc("POST /api/scripts/{id}/delete", s.authed(s.handleDeleteScript))
@@ -180,6 +183,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/automations/{id}/toggle", s.authed(s.handleToggleAutomation))
 	mux.HandleFunc("POST /api/automations/{id}/run", s.authed(s.handleRunAutomation))
 	mux.HandleFunc("POST /api/automations/{id}/delete", s.authed(s.handleDeleteAutomation))
+	mux.HandleFunc("GET /api/flows", s.authed(s.handleFlows))
+	mux.HandleFunc("POST /api/flows", s.authed(s.handleSaveFlow))
+	mux.HandleFunc("POST /api/flows/{id}/toggle", s.authed(s.handleToggleFlow))
+	mux.HandleFunc("POST /api/flows/{id}/run", s.authed(s.handleRunFlow))
+	mux.HandleFunc("POST /api/flows/{id}/test", s.authed(s.handleTestFlow))
+	mux.HandleFunc("POST /api/flows/{id}/stop", s.authed(s.handleStopFlow))
+	mux.HandleFunc("POST /api/flows/{id}/delete", s.authed(s.handleDeleteFlow))
+	mux.HandleFunc("GET /api/flows/{id}/runs", s.authed(s.handleFlowRuns))
+	mux.HandleFunc("GET /api/flow-runs/{run}", s.authed(s.handleFlowRun))
 	mux.HandleFunc("GET /api/hypervisors", s.authed(s.handleHypervisors))
 	mux.HandleFunc("POST /api/hypervisors", s.authed(s.handleSaveHypervisor))
 	mux.HandleFunc("POST /api/hypervisors/{id}/delete", s.authed(s.handleDeleteHypervisor))

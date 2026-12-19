@@ -14,9 +14,8 @@ import (
 	"strings"
 )
 
-// Credentials are saved encrypted (AES-256-GCM) and are write-only over the API: the page can
-// save, list names and delete, but no call returns a value. Only server code (e.g. the Telegram
-// alert) reads one. The key is TETHER_SECRET_KEY, or a random file "secret.key" beside the database.
+// Credentials are saved encrypted (AES-256-GCM). The list returns names and usernames only; the
+// password comes back only from the admin-only POST /api/credentials/reveal (audited), one at a time. The key is TETHER_SECRET_KEY, or a random file "secret.key" beside the database.
 // shortcut: the key file sits next to the database, so a copy of the whole data folder holds both;
 // set TETHER_SECRET_KEY from outside the data folder to separate them.
 
@@ -86,6 +85,7 @@ func (s *Server) handleCredentials(w http.ResponseWriter, r *http.Request) {
 		Name    string `json:"name"`
 		Set     bool   `json:"set"`
 		Updated int64  `json:"updated"`
+		User    string `json:"username,omitempty"`
 	}
 	type group struct {
 		Machine string `json:"machine"`
@@ -105,10 +105,12 @@ func (s *Server) handleCredentials(w http.ResponseWriter, r *http.Request) {
 	for i := range groups {
 		g := &groups[i]
 		seen := map[string]bool{}
-		saved, _ := s.db.Query(`SELECT name,updated FROM credentials WHERE machine=? ORDER BY name`, g.Machine)
+		saved, _ := s.db.Query(`SELECT name,updated,user_enc FROM credentials WHERE machine=? ORDER BY name`, g.Machine)
 		for saved != nil && saved.Next() {
 			var it item
-			saved.Scan(&it.Name, &it.Updated)
+			var ue string
+			saved.Scan(&it.Name, &it.Updated, &ue)
+			it.User, _ = s.unseal(ue)
 			it.Set, seen[it.Name] = true, true
 			g.Items = append(g.Items, it)
 		}
@@ -160,6 +162,22 @@ func (s *Server) handleSaveCredential(w http.ResponseWriter, r *http.Request) {
 		s.audit(user(r), "credential.set", mname+" / "+in.Name, clientIP(r)) // the name only, never the value
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	}
+}
+
+func (s *Server) handleRevealCredential(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Machine, Name string }
+	if !readJSON(r, &in) {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	u, p, ok := s.credential(in.Machine, in.Name)
+	if !ok {
+		http.Error(w, "not found", 404)
+		return
+	}
+	s.audit(user(r), "credential.reveal", in.Machine+" / "+in.Name, clientIP(r)) // the name only, never the value
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]string{"username": u, "secret": p})
 }
 
 func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) {

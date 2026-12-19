@@ -160,10 +160,17 @@ async function showOverview() {
     return `${n.v.cpus || "?"} CPU · ${memGB(n.v.memTotalMB) || "? GB"}`;
   }
   const ovBar = (l, p) => { p = Math.round(p); return h("div", { class: "ovbar", title: `${l} ${p}%` }, h("b", {}, l), h("span", { class: "ovtrack" }, h("i", { class: OV_LVL(p), style: `width:${p}%` })), h("em", {}, p + "%")); };
+  // draw() rebuilds every card; moving the same <img> into the new card (instead of making a new one) keeps the icons from blinking.
+  const icons = new Map();
+  function icon(n) {
+    const i = n.kind === "machine" ? kindIcon(n.m, 16) : ic(n.kind === "host" ? "server" : n.kind === "storage" ? "nas" : n.kind === "network" ? "server" : "vm", 16), key = i.src + "|" + i.title, old = icons.get(n.id);
+    if (old && old.key === key) return old.el;
+    icons.set(n.id, { key, el: i }); return i;
+  }
   function card(n) {
     const mx = n.mx, isNew = unplaced.has(n.id);
     const c = h("div", { class: "ovnode s-" + n.status + (n.id === openId ? " sel" : ""), tabindex: "0", role: "button", "data-id": n.id, "aria-label": `${n.name}, ${kindWord(n)}, ${n.word}`, title: fact(n) },
-      h("div", { class: "ovname" }, n.kind === "machine" ? kindIcon(n.m, 16) : ic(n.kind === "host" ? "server" : n.kind === "storage" ? "nas" : n.kind === "network" ? "server" : "vm", 16), h("span", {}, n.name), isNew ? h("b", { class: "ovnew" }, "New") : null),
+      h("div", { class: "ovname" }, icon(n), h("span", {}, n.name), isNew ? h("b", { class: "ovnew" }, "New") : null),
       h("div", { class: "ovstat" }, h("i", { class: "ovdot" }), h("span", {}, n.word), h("em", {}, kindWord(n))),
       h("div", { class: "ovbars" }, ...(mx.bars.length ? mx.bars.map(([l, p]) => ovBar(l, p)) : [h("div", { class: "mute ovfact" }, fact(n))])),
       h("div", { class: "mute ovfoot" }, h("span", {}, ovIP(n) || (mx.bars.length ? fact(n) : "")),

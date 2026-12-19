@@ -96,3 +96,15 @@ func TestStorageUnreachableAlerts(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 }
+
+func TestStorageExtraAlerts(t *testing.T) {
+	r := storage.Result{Services: []storage.Service{{Name: "Drive", Kind: "package"}, {Name: "web", Kind: "container", Running: true}},
+		System: &storage.System{Version: "DSM 7", UpdateWaiting: true, UPS: &storage.UPS{Status: "OB", OnBattery: true}}}
+	got := map[string]bool{}
+	for _, c := range storageConds(r, "", 90) {
+		got[c.Kind] = c.Firing
+	}
+	if !got["svc:package:Drive"] || got["svc:container:web"] || !got["dsm-update"] || !got["ups"] {
+		t.Fatalf("%v", got)
+	}
+}

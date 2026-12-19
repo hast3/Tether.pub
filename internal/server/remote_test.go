@@ -109,6 +109,7 @@ func TestRemoteGate(t *testing.T) {
 		{"patch install", "POST", "/api/machines/x/patches/install", tok, `{}`, cf, 403},
 		{"credentials", "GET", "/api/credentials", tok, "", cf, 403},
 		{"save credential", "POST", "/api/credentials", tok, `{}`, cf, 403},
+		{"reveal credential", "POST", "/api/credentials/reveal", tok, `{}`, cf, 403},
 		{"settings", "POST", "/api/settings", tok, `{}`, cf, 403},
 		{"enrol tokens", "POST", "/api/enroll-tokens", tok, `{}`, cf, 403},
 		{"network action", "POST", "/api/network/x/action", tok, `{}`, cf, 403},

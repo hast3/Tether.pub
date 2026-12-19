@@ -8,7 +8,7 @@ From 0.0.17 the installer creates one local admin account called **`tether`** on
 - Safe to run again: the account is reused, the password reset (Windows), the service replaced.
 
 ## Tether's own record
-Every run is in the audit log (Menu, Audit) as: who asked (a person, `token:<name>`, or an automation), machine, the account (`as tether`), and the command text (first 200 characters; the full text and output are in the machine's command history). An agent too old to report its account shows `as unknown (old agent)`.
+Every run is in the audit log (Menu, Audit log) as: who asked (a person, `token:<name>`, or an automation), machine, the account (`as tether`), and the command text (first 200 characters; the full text and output are in the machine's command history). An agent too old to report its account shows `as unknown (old agent)`.
 
 ## Finding the account's actions
 **Windows, Event Viewer, Windows Logs, Security:**
@@ -27,7 +27,7 @@ Every run is in the audit log (Menu, Audit) as: who asked (a person, `token:<nam
 - With auditd: `ausearch -k tether-agent -i` (every program started by uid `tether`: the agent's `sudo` and the shell). Programs that sudo then starts run as root and are not tagged, so use the sudo log for the full picture. The rule is skipped if `/etc/audit/rules.d` does not exist; add it by hand if you use another setup.
 - The service itself: `journalctl -u tether-agent`.
 
-**Server:** Menu, Audit, search `as tether` (or the machine name).
+**Server:** Menu, Audit log, search `as tether` (or the machine name).
 
 ## The risk
 `tether` is a **full administrator** (Windows Administrators, Linux passwordless sudo). Anyone who can run commands through Tether has full control of the machine, exactly as before with SYSTEM/root; the account only makes it traceable. What protects it: the Tether login with MFA, the confirm step, the never-run list, and (Windows) no interactive logon plus a random password nobody knows. What does not: someone with admin on the machine can clear the log or read the service's stored secret, so keep logs on another machine if the record matters. A script that runs as `tether` can also create other accounts, so its logs only prove what the account did while the logs are intact.

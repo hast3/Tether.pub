@@ -228,7 +228,7 @@ func (s *Server) autoAlert(machine string, a automation, detail string, firing b
 // runDueAutomations starts every enabled automation whose time has come, then moves its next time forward.
 func (s *Server) runDueAutomations() {
 	t := time.Now()
-	for _, a := range s.loadAutomations(`WHERE enabled=1 AND next_run>0 AND next_run<=?`, t.Unix()) {
+	for _, a := range s.loadAutomations(`WHERE enabled=1 AND next_run>0 AND next_run<=? AND id NOT IN (SELECT legacy_id FROM flows WHERE legacy_id!='')`, t.Unix()) {
 		var h, m int
 		fmt.Sscanf(a.At, "%d:%d", &h, &m)
 		s.db.Exec(`UPDATE automations SET next_run=? WHERE id=?`, nextRun(a.Kind, h*60+m, a.Weekday, a.Hours, t), a.ID)

@@ -418,7 +418,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	var alerts int
-	s.db.QueryRow(`SELECT COUNT(*) FROM alert_state a LEFT JOIN machines m ON m.id=a.machine WHERE a.firing=1 AND (a.machine='global' OR m.revoked=0)`).Scan(&alerts)
+	s.db.QueryRow(`SELECT COUNT(*) FROM alert_state a LEFT JOIN machines m ON m.id=a.machine WHERE a.firing=1 AND a.ack<>a.since AND (a.machine='global' OR m.revoked=0)`).Scan(&alerts)
 	writeJSON(w, 200, map[string]int{"machines": total, "online": online, "offline": total - online, "attention": attention, "outOfDate": old, "alerts": alerts})
 }
 

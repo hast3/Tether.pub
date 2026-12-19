@@ -111,70 +111,19 @@ async function showAlerts() {
   async function load() {
     try {
       const a = await api("api/alerts"), ch = await api("api/channels");
+      const live = a.firing.filter(f => !f.dismissed), hid = a.firing.filter(f => f.dismissed);
+      const set = (f, dismiss) => api("api/alerts/dismiss", { machine: f.machine, kind: f.kind, dismiss }).then(load).catch(e => alert(e.message));
+      const row = (f, label, dismiss) => h("tr", {}, h("td", {}, ic("warning", 18)), h("td", {}, f.msg.replace(/^Tether: /, "")), h("td", { class: "mute" }, "since " + when(f.since)),
+        h("td", {}, f.machine === "global" || f.machine.includes(":") ? null : h("button", { class: "link", onclick: () => go(`machine/${f.machine}/alerts`) }, "Open"), " ", h("button", { class: "link", onclick: () => set(f, dismiss) }, label)));
       body.replaceChildren(
         ch.channels.length ? null : h("div", { class: "card", style: "margin-bottom:12px;border-color:var(--warn)" }, h("strong", {}, "Nobody is being told yet"), h("p", { class: "mute" }, "Alerts only show on this page because no notification channel is set up. Add one (your phone, a chat room or email) and a message arrives when something goes wrong."), h("button", { class: "primary", onclick: () => go("settings") }, "Set up notifications")),
         h("div", { class: "card", style: "margin-bottom:12px" }, h("strong", {}, "Firing now"),
-          a.firing.length ? h("table", {}, ...a.firing.map(f => h("tr", {}, h("td", {}, ic("warning", 18)), h("td", {}, f.msg.replace(/^Tether: /, "")), h("td", { class: "mute" }, "since " + when(f.since)),
-            h("td", {}, f.machine === "global" ? null : h("button", { class: "link", onclick: () => go(`machine/${f.machine}/alerts`) }, "Open")))))
-            : h("p", { class: "mute" }, "Nothing is firing. A message goes to your notification channels (Settings) when a rule starts and when it recovers: machine offline, disk full, service down, certificate expiring, old backup, agent update rolled back, agent out of date, install token nearly used up.")),
+          live.length ? h("table", {}, ...live.map(f => row(f, "Dismiss", true)))
+            : h("p", { class: "mute" }, a.firing.length ? "Nothing new. Everything firing is dismissed (below)." : "Nothing is firing. A message goes to your notification channels (Settings) when a rule starts and when it recovers: machine offline, disk full, service down, certificate expiring, old backup, agent update rolled back, agent out of date, install token nearly used up.")),
+        hid.length ? h("div", { class: "card", style: "margin-bottom:12px" }, h("strong", {}, "Dismissed"), h("p", { class: "mute" }, "Hidden until the problem clears and comes back."), h("table", {}, ...hid.map(f => row(f, "Bring back", false)))) : null,
         h("div", { class: "card" }, h("strong", {}, "Latest messages"),
           a.log.length ? h("table", {}, ...a.log.map(l => h("tr", {}, h("td", { class: "mute" }, when(l.ts)), h("td", {}, l.msg), h("td", { class: "mute" }, l.sent)))) : h("p", { class: "mute" }, "Nothing has been sent yet.")));
     } catch (e) { body.replaceChildren(errBox(e)); }
   }
   await load(); timer = setInterval(load, 10000);
-}
-
-// Automations page: a saved script run on a schedule on chosen machines. Each has an on/off switch and Run now.
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const whenText = a => a.kind === "hours" ? `every ${a.hours} h` : a.kind === "daily" ? `daily at ${a.at}` : `${DAYS[a.weekday]}s at ${a.at}`;
-async function showAutomations() {
-  setNav("automations"); clearInterval(timer);
-  const body = h("div");
-  app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Automations")), body);
-  async function load() {
-    let list, scripts, ms, groups;
-    try { [list, scripts, ms, groups] = await Promise.all([api("api/automations"), api("api/scripts"), getMachines(), api("api/groups")]); } catch (e) { body.replaceChildren(errBox(e)); return; }
-    const mname = id => id.startsWith("group:") ? "group " + ((groups.find(g => "group:" + g.id === id) || {}).name || "(deleted)") : (ms.find(m => m.id === id) || {}).name || id, err = h("div", { class: "err" });
-    const act = async (path, data) => { err.textContent = ""; try { await api(path, data); load(); } catch (e) { err.textContent = e.message; } };
-    body.replaceChildren(err, ...list.map(a => h("div", { class: "card", style: "margin-bottom:12px" },
-      h("div", { class: "row", style: "justify-content:space-between" },
-        h("span", {}, h("strong", {}, a.name), " ", h("span", { class: "pill " + (a.enabled ? "ok" : "") }, a.enabled ? "on" : "off"),
-          a.lastState ? h("span", { class: "pill " + (a.lastState === "failed" ? "bad" : "ok"), style: "margin-left:6px" }, "last: " + a.lastState) : null,
-          h("div", { class: "mute" }, `${(scripts.find(s => s.id === a.script) || { name: "(deleted script)" }).name} on ${a.machines.map(mname).join(", ")}, ${whenText(a)}${a.nextRun ? ", next " + when(a.nextRun) : ""}`),
-          a.lastRun ? h("div", { class: "mute" }, "Last run " + when(a.lastRun) + (a.lastDetail ? ": " + a.lastDetail : "")) : null),
-        h("span", {}, h("button", { onclick: () => act(`api/automations/${a.id}/toggle`, { enabled: !a.enabled }) }, a.enabled ? "Turn off" : "Turn on"), " ",
-          h("button", { onclick: () => confirm(`Run "${a.name}" now on ${a.machines.map(mname).join(", ")}?`) && act(`api/automations/${a.id}/run`, {}) }, "Run now"), " ",
-          h("button", { onclick: () => edit(a) }, "Edit"), " ",
-          h("button", { class: "link", onclick: () => confirm(`Delete "${a.name}"?`) && act(`api/automations/${a.id}/delete`, {}) }, "Delete")))),
-      ), list.length ? null : h("p", { class: "mute" }, "No automations yet."), h("button", { onclick: () => edit(null) }, "New automation"));
-    function edit(a) {
-      const x = a || { name: "", script: scripts[0] && scripts[0].id, param: "", machines: [], kind: "daily", at: "03:00", weekday: 1, hours: 6, enabled: false };
-      const f = (v, ph) => { const e = h("input", { placeholder: ph }); e.value = v; return e; };
-      const sel = (opts, v) => { const e = h("select", {}, ...opts.map(([val, t]) => h("option", { value: val }, t))); e.value = v; return e; };
-      const name = f(x.name, "Name"), script = sel(scripts.map(s => [s.id, s.name + (s.risky ? " (risky)" : "")]), x.script), param = f(x.param, "Value, if the script asks for one");
-      const kind = sel([["daily", "Every day"], ["weekly", "Every week"], ["hours", "Every N hours"]], x.kind), at = f(x.at, "HH:MM"), day = sel(DAYS.map((d, i) => [i, d]), x.weekday), hrs = f(x.hours, "Hours");
-      at.type = "time"; hrs.type = "number";
-      const on = h("input", { type: "checkbox", style: "width:auto;display:inline" }); on.checked = x.enabled;
-      const gboxes = groups.map(g => { const b = h("input", { type: "checkbox", style: "width:auto;display:inline" }); b.checked = x.machines.includes("group:" + g.id); return [g, b]; });
-      const boxes = ms.map(m => { const b = h("input", { type: "checkbox", style: "width:auto;display:inline" }); b.checked = x.machines.includes(m.id); return [m, b]; });
-      const e2 = h("div", { class: "err" });
-      const form = h("form", { class: "card", style: "margin-bottom:12px" }, h("strong", {}, a ? "Edit automation" : "New automation"), h("label", {}, "Name"), name, h("label", {}, "Script"), script, param,
-        h("label", {}, "Schedule (server time)"), h("div", { class: "row" }, kind, at, day, hrs),
-        h("label", {}, "Machines (Home Assistant and the never-run list are always refused)"), h("div", {}, ...boxes.map(([m, b]) => h("label", { style: "display:inline-flex;gap:4px;align-items:center;margin:0 14px 6px 0" }, b, m.name))),
-        gboxes.length ? h("label", {}, "Groups (the members are looked up each time it runs, so later changes count)") : null, h("div", {}, ...gboxes.map(([g, b]) => h("label", { style: "display:inline-flex;gap:4px;align-items:center;margin:0 14px 6px 0" }, b, g.name + " (" + g.machines.length + ")"))),
-        h("label", { style: "display:flex;gap:6px;align-items:center" }, on, "Turned on"), e2,
-        h("div", { class: "row" }, h("button", { class: "primary", type: "submit" }, "Save"), h("button", { type: "button", onclick: load }, "Cancel")));
-      const sync = () => { at.style.display = kind.value === "hours" ? "none" : ""; day.style.display = kind.value === "weekly" ? "" : "none"; hrs.style.display = kind.value === "hours" ? "" : "none"; };
-      kind.onchange = sync; sync();
-      form.onsubmit = async ev => {
-        ev.preventDefault(); e2.textContent = "";
-        const sc = scripts.find(s => s.id === script.value), chosen = boxes.filter(([, b]) => b.checked).map(([m]) => m), cg = gboxes.filter(([, b]) => b.checked).map(([g]) => g);
-        const risky = sc.risky || [...chosen, ...ms.filter(m => cg.some(g => g.machines.includes(m.id)))].some(m => CMD_RISKY.test(scriptFor(sc, m).cmd));
-        if (risky && !confirm(`RISKY: "${sc.name}" can stop services, delete files or restart machines. It will run unattended on a schedule.\n\nSchedule it anyway?`)) return;
-        try { await api("api/automations", { id: a && a.id, name: name.value, script: script.value, param: param.value, machines: [...chosen.map(m => m.id), ...cg.map(g => "group:" + g.id)], kind: kind.value, at: at.value || "00:00", weekday: +day.value, hours: +hrs.value || 0, enabled: on.checked, confirm: risky }); load(); } catch (e) { e2.textContent = e.message; }
-      };
-      body.prepend(form); name.focus(); form.scrollIntoView();
-    }
-  }
-  await load(); timer = setInterval(() => { if (!body.querySelector("form")) load(); }, 15000);
 }

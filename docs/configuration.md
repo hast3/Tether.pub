@@ -16,7 +16,7 @@ Copy `.env.example` to `.env` and edit the copy. The template has every setting,
 
 | Setting | Default | What it does |
 |---|---|---|
-| `TETHER_PUBLIC_URL` | empty | The address agents and install commands use, for example `http://192.0.2.10:8080` or `https://tether.example.org`. Empty = the address in your browser bar when you click Add machine. Set it when you reach the dashboard by a name or address your machines cannot use (localhost, a VPN name, a proxy). Changing it later does not move enrolled agents (see section 3). |
+| `TETHER_PUBLIC_URL` | empty | The address agents and install commands use, for example `http://192.0.2.10:8080` or `https://tether.example.org`. Empty = the address in your browser bar when you click Download agent. Set it when you reach the dashboard by a name or address your machines cannot use (localhost, a VPN name, a proxy). Changing it later does not move enrolled agents (see section 3). |
 | `PORT` | `8080` | Port the dashboard listens on. (Without Docker, `--addr :9000` on the command line overrides it.) |
 | `UPDATE_HOURS` | `6` | Docker only: how often the `updater` service checks for a new version, in whole hours. See [upgrade-server.md](install/upgrade-server.md). |
 | `TETHER_TRUSTED_PROXIES` | empty | Reverse-proxy addresses (comma-separated IPs or CIDRs, e.g. the NPM VM) whose `X-Forwarded-For` Tether believes. See [https-npm.md](https-npm.md). |

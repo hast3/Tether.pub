@@ -205,6 +205,7 @@ func (s *Server) checkAlerts() {
 	}
 	rows.Close()
 	t := now()
+	s.db.Exec(`UPDATE alert_state SET firing=0 WHERE firing=1 AND machine IN (SELECT id FROM machines WHERE alerts_off=1)`) // muted machines are never checked, so nothing may stay firing
 	for _, m := range ms {
 		for _, c := range s.conditions(m.id, m.seen, t) {
 			s.raise(m.id, m.name, c, t)
@@ -218,6 +219,9 @@ func (s *Server) checkAlerts() {
 
 // raise sends one message to the chosen channels when a rule changes state (starts firing, or recovers) and logs it.
 func (s *Server) raise(machine, name string, c cond, t int64) {
+	if c.Off { // switched off while firing: drop the old state quietly, or it would stay on the Alerts page forever
+		s.db.Exec(`UPDATE alert_state SET firing=0 WHERE machine=? AND kind=?`, machine, c.Kind)
+	}
 	if !c.Known {
 		return
 	}
@@ -230,7 +234,7 @@ func (s *Server) raise(machine, name string, c cond, t int64) {
 	if c.Firing {
 		f = 1
 	}
-	s.db.Exec(`INSERT INTO alert_state(machine,kind,firing,since) VALUES(?,?,?,?) ON CONFLICT(machine,kind) DO UPDATE SET firing=excluded.firing,since=excluded.since`, machine, c.Kind, f, t)
+	s.db.Exec(`INSERT INTO alert_state(machine,kind,firing,since) VALUES(?,?,?,?) ON CONFLICT(machine,kind) DO UPDATE SET firing=excluded.firing,since=excluded.since,ack=0`, machine, c.Kind, f, t)
 	msg := fmt.Sprintf("Tether: %s - %s (%s)", name, c.Label, c.Detail)
 	if !c.Firing {
 		msg = fmt.Sprintf("Tether: %s recovered - %s (%s)", name, c.Label, c.Detail)
@@ -280,13 +284,14 @@ func versionBefore(a, b string) bool {
 // handleAllAlerts: everything firing now across all machines, and the latest messages, for the Alerts page.
 func (s *Server) handleAllAlerts(w http.ResponseWriter, r *http.Request) {
 	firing, logs := []map[string]any{}, []map[string]any{}
-	rows, _ := s.db.Query(`SELECT a.machine,COALESCE(m.name,(SELECT name FROM storages WHERE 'st:'||id=a.machine),(SELECT name FROM networks WHERE 'nw:'||id=a.machine),'Tether'),a.since,COALESCE((SELECT msg FROM alert_log l WHERE l.machine=a.machine AND l.kind=a.kind ORDER BY l.id DESC LIMIT 1),a.kind)
+	rows, _ := s.db.Query(`SELECT a.machine,a.kind,a.ack=a.since,COALESCE(m.name,(SELECT name FROM storages WHERE 'st:'||id=a.machine),(SELECT name FROM networks WHERE 'nw:'||id=a.machine),'Tether'),a.since,COALESCE((SELECT msg FROM alert_log l WHERE l.machine=a.machine AND l.kind=a.kind ORDER BY l.id DESC LIMIT 1),a.kind)
 		FROM alert_state a LEFT JOIN machines m ON m.id=a.machine WHERE a.firing=1 AND (a.machine='global' OR a.machine LIKE 'st:%' OR a.machine LIKE 'nw:%' OR m.revoked=0) ORDER BY a.since DESC`)
 	for rows != nil && rows.Next() {
-		var mid, name, msg string
+		var mid, kind, name, msg string
 		var since int64
-		rows.Scan(&mid, &name, &since, &msg)
-		firing = append(firing, map[string]any{"machine": mid, "name": name, "since": since, "msg": msg})
+		var dismissed bool
+		rows.Scan(&mid, &kind, &dismissed, &name, &since, &msg)
+		firing = append(firing, map[string]any{"machine": mid, "kind": kind, "dismissed": dismissed, "name": name, "since": since, "msg": msg})
 	}
 	if rows != nil {
 		rows.Close()
@@ -302,6 +307,29 @@ func (s *Server) handleAllAlerts(w http.ResponseWriter, r *http.Request) {
 		rows.Close()
 	}
 	writeJSON(w, 200, map[string]any{"firing": firing, "log": logs})
+}
+
+// handleAlertDismiss hides (or brings back) one firing alert. It stays hidden until the rule clears and fires again (new "since").
+func (s *Server) handleAlertDismiss(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Machine, Kind string
+		Dismiss       bool
+	}
+	if !readJSON(r, &in) {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	q := `UPDATE alert_state SET ack=0 WHERE machine=? AND kind=? AND firing=1`
+	if in.Dismiss {
+		q = `UPDATE alert_state SET ack=since WHERE machine=? AND kind=? AND firing=1`
+	}
+	res, _ := s.db.Exec(q, in.Machine, in.Kind)
+	if n, _ := res.RowsAffected(); n == 0 {
+		http.Error(w, "that alert is not firing", 404)
+		return
+	}
+	s.audit(user(r), "alert.dismiss", fmt.Sprintf("%s %s dismissed=%v", in.Machine, in.Kind, in.Dismiss), clientIP(r))
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 // handleTestAlert sends one test message to every channel (each channel also has its own Test button).

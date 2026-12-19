@@ -7,7 +7,7 @@ A simple dashboard that shows all your computers and virtual machines on one web
 ## What Tether is, and is not
 **Tether is** a small program you run on one computer (the **server**) plus an even smaller program you put on each computer you want to watch (an **agent**). You open the server's web page in a browser and see, for every machine: online or offline, CPU, memory and disk use, history charts for 30 days, hardware and software details, and a Commands tab to run a command on it. It also lists the VMs on your Proxmox, ESXi or Hyper-V hosts, shows waiting updates and installs them (Linux and Windows), shows Veeam backup results, groups machines by colour, and sends alerts to Telegram, ntfy, Discord, Slack, Teams, email or any webhook (machine offline, disk full, service down, certificate expiring, backup too old). Sign-in always needs a code from your phone; an optional read-only viewer login can look but not touch.
 
-**Tether is not** a remote-desktop program (it can open [RustDesk](docs/optional.md#rustdesk) for you if you run RustDesk yourself), not a full patch-management system (no schedules or approval rules), not a cloud service, and not made for many users or for the open internet without HTTPS. It is early software: it runs every day on one site, a fresh build from these docs was tested on Windows (server plus one agent), and its Proxmox support has not been tried on a real host yet. Expect rough edges and please report them.
+**Tether is not** a remote-desktop program (it can open [RustDesk](docs/optional.md#rustdesk) for you if you run RustDesk yourself), not a full patch-management system (it installs waiting updates on a weekly schedule you set on the Updates page, but has no approval workflow), not a cloud service, and not made for many users or for the open internet without HTTPS. It is early software: it runs every day on one site, a fresh build from these docs was tested on Windows (server plus one agent), and its Proxmox support has not been tried on a real host yet. Expect rough edges and please report them.
 
 ## The picture
     Your browser  ---->  Tether SERVER  <----  AGENT on machine 1 (Linux)
@@ -21,6 +21,21 @@ A simple dashboard that shows all your computers and virtual machines on one web
     Optional: RustDesk (your own RustDesk server + clients). Tether only shows a
     "Remote" button on a machine card that opens the RustDesk app on YOUR computer.
     Tether does not carry any remote-desktop traffic.
+
+## The pages
+| Page | What it does |
+|---|---|
+| **Overview** | One picture of everything: health, hosts, VMs and machines as cards you can arrange, with what needs attention. |
+| **Endpoints** | Every machine with an agent: live numbers, groups, commands, patching, drives. |
+| **Storage** | A NAS (Synology, TrueNAS, any SNMP device, a Linux host): drives, volumes, shared folders, packages. Read-only. [storage.md](docs/storage.md) |
+| **Network** | UniFi or OPNsense: devices, internet, clients. Read-only. [network.md](docs/network.md) |
+| **Updates** | Waiting updates on all machines, install now or on a weekly schedule. |
+| **Hosts** | Proxmox, ESXi or Hyper-V and their VMs. [hypervisors.md](docs/hypervisors.md) |
+| **Knowledge** | Your own notes per VM, app, network or backup. |
+| **Alerts** | What is firing, dismiss or bring back, and where notifications go ([optional.md](docs/optional.md)). |
+| **Automations** | Flow canvas: a trigger, then steps (run a script, notify, wait, if) wired together. [using.md](docs/using.md#automations) |
+| **Scripts** | A library of commands to run on one or many machines. |
+| **Menu** | Audit log, API tokens, About (version and **Update now** on the Docker install), Themes, Credentials, Settings, Change password. |
 
 ## Pick your install
 Do the **server** first (once), then the **agents** (one per machine). Each guide lists what you need, the exact commands, what you should see, and fixes for common problems.

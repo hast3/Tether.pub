@@ -1,5 +1,42 @@
 # Release notes
 
+## 0.2.8
+- Overview: card icons no longer blink while the page loads its hosts or refreshes (the icon is kept instead of redrawn).
+- Automations: the Telegram step is now "Notify" and can send to one channel, several, or all channels.
+
+## 0.2.7
+- Automations editor tidied: the step list on the left is grouped (Triggers, Actions, Logic) with collapsible sections and a search box, every step, button and step header has an icon, and the toolbar is spaced out in groups (Undo/Redo, clipboard, step actions). Nothing about how it works changed.
+
+## 0.2.6
+- Automations editor: choose several steps (drag a box on empty canvas, Shift-click, Ctrl+A), then move them together, nudge with the arrow keys, delete, copy, cut, paste and duplicate (Ctrl+C/X/V/D or the buttons). Paste works in another flow too and keeps the wires between the copied steps. Redo (Ctrl+Y). A step can be switched off (skipped, its wire passes straight through), and "Delete, keep wire" removes a step and joins the gap. Flow list: Duplicate.
+
+## 0.2.5
+- Automations: new steps for services (Windows service, systemd unit, Docker container: stopped, started, failed or flapping triggers; start, stop, restart, startup type), machine power (reboot, shut down, wake-on-LAN, came-online and booted triggers, restart-pending), updates (check, install, Docker image pull) and an If-machine condition. Reboot, shut down and disable ask you to confirm when you save.
+
+## 0.2.4
+- Automations editor: Test now tests what is on the canvas, with no need to Save first (Run now still saves first). The "Turned on" label sits next to its checkbox. A wire to a step that sits left of (or under) its source now goes out, runs level between the rows and comes in from the left, instead of looping.
+
+## 0.2.3
+- Automations is now a flow canvas: drag steps from the palette (Schedule, Manual button, Run script, Telegram, Wait, If), wire them, then Save. Pan by dragging the background, zoom with the wheel, jump with the minimap, Undo with Ctrl+Z. Test shows what each step would do without running scripts; Run now runs it for real. Every step's result is shown on the canvas and kept in the run history (last 50).
+- Your existing automations moved over as two-step flows (Schedule, then Run script) with the same times, machines and alerts. The old tables are kept untouched.
+- Scripts still run through the same safety checks (never-run list, rate limit, audit). A flow that starts itself more than 5 times an hour turns itself off and alerts.
+
+## 0.2.2
+- Alerts tab: a stray "null" line at the top is gone. Each firing alert has a Dismiss button; dismissed ones move to a "Dismissed" list with Bring back, and stay hidden until the problem clears and comes back. Dismissed alerts also leave the Overview alert count.
+- Fixed an alert that stayed "firing" forever after alerts (or the offline rule) were switched off for that machine while it was firing. It now clears on the next check.
+
+## 0.2.1
+- Storage: drives now show in bay order (1, 2, 3, 4). The Synology page is laid out in sections: alerts at the top, a header with model, DSM, uptime and load, a row of drive bays with health and temperature, volume bars, shared folders, and packages and containers with running or stopped badges. New icons for drives, shared folders, packages and the UPS.
+
+## 0.2.0
+- Storage: the Synology card is rebuilt to match the other tabs and shows much more: shared folders, packages and containers (running or stopped), load, memory, network, temperature, DSM update waiting, UPS. New alerts for a stopped package or container, a DSM update and a UPS on battery. Each poll now uses its own DSM session name, which fixes the occasional "may not read storage" when two polls overlapped.
+
+## 0.1.0
+- First numbered release. Versioning from here: the last number counts up to 99 before the middle number moves (0.2.99 is the last 0.2 release, then 0.3.0); a new feature does not bump the middle number. Agents on 0.0.x update to it as usual (the version check compares each number, not the text). No other change.
+
+## 0.0.102
+- Credentials: each saved entry shows its username, a Show button that fetches the password on demand (press again to hide) and a Replace button. The list itself never carries a password; each Show is recorded in the audit log by name. Admin only, LAN only.
+
 ## 0.0.101
 - About: the Update now button is lit only when a newer version is published. It says "Up to date (vX)" or "Update available: vY", or "Can't check right now" with the button off. The updater checks about every 30 seconds and the page re-reads every minute.
 

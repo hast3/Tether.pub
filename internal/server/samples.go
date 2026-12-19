@@ -232,6 +232,7 @@ func (s *Server) Start() {
 			}
 			s.checkAlerts()
 			s.runDueAutomations()
+			s.advanceFlows()
 			s.runDueUpdateWindows()
 			if time.Now().Minute() == 0 && time.Now().Second() < 30 {
 				s.prune()

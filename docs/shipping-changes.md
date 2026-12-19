@@ -8,6 +8,9 @@ Agents connect out to the server, so everything goes through the server. Three k
 | One-time machine change (create an account, change the service, set a policy) | A **migration step**: a function added to `migrations` in `cmd/agent/migrate.go`, shipped inside the agent program. | Only if the step says so |
 | Scripts, command library, saved automations | Server data (Menu, Scripts / Automations). Nothing to ship: they are used on the next run. | No |
 
+## Version numbers
+`internal/version/VERSION` is `major.middle.last`. Every release, feature or fix, adds one to the **last** number. The middle number moves only after the last reaches 99: 0.2.99 is the last 0.2 release, then comes 0.3.0. Never change a version that is already pushed. A test (`internal/version`) checks the file is in this form.
+
 ## Shipping a migration step
 1. Add the function to the end of `migrations` in `cmd/agent/migrate.go` (and the matching `migrate_other.go` / `service_windows.go` code). It must be safe to run twice: check first, change second. Return a note, or an error to be retried. Never touch `tether-agent.json`: that is the machine's enrolment.
 2. Bump `internal/version/VERSION`, add a changelog line, deploy it ([upgrade-server.md](install/upgrade-server.md)). Agents update to the new program but **run no step yet**: the server has to allow it.

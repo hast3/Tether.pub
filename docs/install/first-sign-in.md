@@ -13,7 +13,7 @@ Do this once after the server is running, then again every time you add machines
 1. Open the dashboard address (`http://<server address>:<PORT>/`).
 2. Type `admin` as the user name and paste the password from the log. Click **Continue**.
 3. The page now says **Set up two-step sign-in** and shows a square QR code. In your authenticator app choose "add account", scan the code. (Cannot scan? Click **Can't scan?** under the code and type the key shown into the app.)
-4. The app shows a 6-digit number that changes every 30 seconds. Type the current number into the **6-digit code** box and click **Sign in**. You should land on the **Machines** page, which says "No machines yet. Use Add machine."
+4. The app shows a 6-digit number that changes every 30 seconds. Type the current number into the **6-digit code** box and click **Sign in**. You should land on the **Endpoints** page, which says "No machines yet. Use Download agent."
 5. Change the password now: click the menu button (three lines, top right), then **Change password**. The new password must be at least 12 characters. After saving, you are signed out; sign in again with the new password and a fresh 6-digit number.
 
 Good to know: you are signed out after 30 minutes of doing nothing (and after 8 hours no matter what). Five wrong passwords or codes in a row from one address lock sign-in for 15 minutes.
@@ -21,7 +21,7 @@ Good to know: you are signed out after 30 minutes of doing nothing (and after 8 
 ## Part 2: get the enrol token (the install command)
 An **enrol token** is a one-time password that lets one new machine join. You never type it by hand: the dashboard builds the whole install command for you with the token inside.
 
-1. On the **Machines** page click **Download agent** (button on the right of the "Machines" heading). A small panel opens; **Close** (or the same button) shuts it. It also shuts by itself when a new machine appears.
+1. On the **Endpoints** page click **Download agent** (button on the right of the "Endpoints" heading). A small panel opens; **Close** (or the same button) shuts it. It also shuts by itself when a new machine appears.
 2. Choose the type of the machine you are adding:
    - **Windows: download installer** gives `tether-setup.exe` (double-click, answer Yes), or
    - **Linux: show install command** shows the command with a one-time token inside, for example (the token is the long random part):

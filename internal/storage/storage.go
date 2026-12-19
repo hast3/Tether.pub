@@ -36,16 +36,54 @@ type Volume struct {
 }
 type Disk struct {
 	Name   string `json:"name"`
+	Slot   int    `json:"slot,omitempty"` // bay number, 0 = unknown (Synology only)
 	Model  string `json:"model,omitempty"`
 	Health string `json:"health"`
 	Detail string `json:"detail,omitempty"`
 	TempC  int    `json:"tempC"` // 0 = unknown
 	Size   int64  `json:"size"`
 }
+// The next three are filled by Synology only and stay absent for other platforms, so the page hides them.
+type Share struct {
+	Name      string `json:"name"`
+	Volume    string `json:"volume,omitempty"`
+	Used      int64  `json:"used"` // bytes, 0 when DSM does not say
+	Recycle   bool   `json:"recycle"`
+	Encrypted bool   `json:"encrypted"`
+}
+
+// Service is an installed package or a container. Running false = stopped.
+type Service struct {
+	Name    string `json:"name"`
+	Kind    string `json:"kind"` // package or container
+	Version string `json:"version,omitempty"`
+	Running bool   `json:"running"`
+}
+type System struct {
+	Model         string `json:"model"`
+	Version       string `json:"version"`
+	UptimeSec     int64  `json:"uptimeSec"`
+	TempC         int    `json:"tempC"`
+	CPUPct        int    `json:"cpuPct"`
+	MemPct        int    `json:"memPct"`
+	NetRx         int64  `json:"netRx"` // bytes per second
+	NetTx         int64  `json:"netTx"`
+	Connections   int    `json:"connections"`
+	UpdateWaiting bool   `json:"updateWaiting"`
+	UPS           *UPS   `json:"ups,omitempty"`
+}
+type UPS struct {
+	Status    string `json:"status"`
+	ChargePct int    `json:"chargePct"`
+	OnBattery bool   `json:"onBattery"`
+}
 type Result struct {
-	Pools   []Pool   `json:"pools"`
-	Volumes []Volume `json:"volumes"`
-	Disks   []Disk   `json:"disks"`
+	Pools    []Pool    `json:"pools"`
+	Volumes  []Volume  `json:"volumes"`
+	Disks    []Disk    `json:"disks"`
+	Shares   []Share   `json:"shares,omitempty"`
+	Services []Service `json:"services,omitempty"`
+	System   *System   `json:"system,omitempty"`
 }
 
 type Provider interface {

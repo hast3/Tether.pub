@@ -1,4 +1,4 @@
-# Hypervisors (Menu, Hypervisors)
+# Hypervisors (Hosts tab)
 
 Tether can list the virtual machines and host health of **Proxmox VE**, **VMware ESXi / vCenter** and **Microsoft Hyper-V**. It is **read-only** unless you also add the optional `tether-ops` login (ESXi only, see "VM actions" below): without it Tether cannot start, stop or change a VM. Pick the type, give an address and a login, and the page shows each host (green/amber/red, CPU, RAM) and each VM (power, CPU, RAM).
 
@@ -43,7 +43,7 @@ Tether stays read-only unless you save a second login on an ESXi connection. Wit
 | Memory | Change the size. If the VM is on and memory hot-add is off, Tether shuts the guest down, changes it and powers on, in one confirmed step | `VirtualMachine.Config.Memory` |
 | Disk grow | Larger only, never smaller. Refused while the VM has a snapshot. Afterwards the partition inside the guest OS still has to be extended | `VirtualMachine.Config.DiskExtend`, `Datastore.AllocateSpace` |
 
-Every action asks you to **type the VM's name** first, and every action (and every refusal) is written to the audit log (Menu, Audit) without any password.
+Every action asks you to **type the VM's name** first, and every action (and every refusal) is written to the audit log (Menu, Audit log) without any password.
 
 **Player-gated VMs** (names matching `TETHER_PLAYER_GATE` in `.env`, for example `^game-`; off when empty): Restart, Shut down, Memory and Disk grow are refused while the Tether agent on the machine of the same name reports any player connection from outside the LAN, and are also refused when that agent is offline or too old to report. Before Restart, Shut down and Memory Tether takes a snapshot named `tether-before-<action>-<time>` and stops if the snapshot fails. (Disk grow gets no snapshot because a disk cannot grow while one exists.)
 

@@ -4,7 +4,7 @@ Tether asks Veeam Backup & Replication (VBR) how its jobs are doing, every 15 mi
 
 What you see:
 - The Veeam machine's card also lists each **backup repository** (name, host, path, free and total space) as Veeam reports it. The repository may be on another host or a datastore, so a missing E: drive on the Veeam VM is not by itself a problem.
-- Each machine's **Backups** tab and its card on the Machines page: `Veeam: <job> OK, newest 3 h ago` in green, amber or red. A machine that is in no job shows `not in any Veeam job`.
+- Each machine's **Backups** tab and its card on the Endpoints page: `Veeam: <job> OK, newest 3 h ago` in green, amber or red. A machine that is in no job shows `not in any Veeam job`.
 - Red when the job's last run failed or the machine's newest restore point is older than the backup limit (Menu, Settings, default 36 h). Amber for a warning or when it is past three quarters of the limit.
 - An alert (Telegram, and the alert log) for each red machine, and a separate alert on the Veeam machine itself when Tether cannot sign in or reach Veeam ("Veeam cannot be asked for backup status").
 

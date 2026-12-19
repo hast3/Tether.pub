@@ -5,13 +5,13 @@ The **agent** is a small program that runs on a machine you want to watch. It ca
 **Tested status:** the install script, the service code and the enrol code were read line by line, and the Windows build compiles. The Windows service install was **not run on a real PC yet** (the same limit is noted in STATUS for version 0.0.8). Treat the "You should see" lines below as what the code prints, not as a recording.
 
 ## Easiest: the double-click installer (0.0.37)
-1. Open the Tether dashboard in a browser, go to **Machines**, click **Download agent**, then **Windows: download installer**. The file `tether-setup.exe` has your server address and a single-use token (valid 1 hour) inside, so treat it like a password and delete it after use.
+1. Open the Tether dashboard in a browser, go to **Endpoints**, click **Download agent**, then **Windows: download installer**. The file `tether-setup.exe` has your server address and a single-use token (valid 1 hour) inside, so treat it like a password and delete it after use.
 2. On the PC, double-click it and answer **Yes** to the Windows permission question. A box says "Installing Tether" for about 20 seconds, then "Tether is installed" or "Tether was NOT installed" with the reason.
-3. The PC appears on **Machines** within a few seconds.
+3. The PC appears on **Endpoints** within a few seconds.
 
 It does the same steps as the command below (removes an older agent, creates the `tether` account and `C:\Program Files\Tether`, enrols, starts `TetherAgent`). Windows may say the publisher is unknown, because the file is not code-signed: choose **More info, Run anyway**.
 
-**One file for many PCs (optional, off by default).** On **Machines**, click **Switch on** under "Shared installer". While it is on, anyone on your network can open `http://<server>:<port>/setup`, press **Download for Windows** and install a PC with no sign-in; the key inside works for any number of PCs for a year. Click **Switch off** to revoke it (files already downloaded stop working; PCs already installed keep working). Switching on again makes a new key.
+**One file for many PCs (optional, off by default).** On **Endpoints**, click **Switch on** under "Shared installer". While it is on, anyone on your network can open `http://<server>:<port>/setup`, press **Download for Windows** and install a PC with no sign-in; the key inside works for any number of PCs for a year. Click **Switch off** to revoke it (files already downloaded stop working; PCs already installed keep working). Switching on again makes a new key.
 
 Tested 2026-12-16: the file downloaded from `/setup` and run on a test server (Windows Server 2022, over WinRM, so no one saw the boxes) installed the service and the machine appeared. The real UAC prompt and the result boxes were **not** seen on a screen; over WinRM the last box has no one to close it.
 
@@ -42,7 +42,7 @@ You should see:
 
 (If RustDesk is installed on the PC, it also asks for a RustDesk password: press Enter to skip. See [optional.md](../optional.md#rustdesk).)
 
-**3. Look at the dashboard.** Within a few seconds a card with the PC's name appears on **Machines**, with a green online icon.
+**3. Look at the dashboard.** Within a few seconds a card with the PC's name appears on **Endpoints**, with a green online icon.
 
 ## Check it worked
     Get-Service TetherAgent        # Status should say: Running

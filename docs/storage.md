@@ -14,7 +14,12 @@ Tether reads TrueNAS through its REST API (`/api/v2.0`) with an API key. Read-on
 ---
 
 Tether reads pools, volumes and disks from a Synology NAS through the DSM web API. It only reads: the calls are
-sign in, read the storage list, sign out. It cannot change anything on the NAS.
+sign in, read lists, sign out. It cannot change anything on the NAS.
+
+Besides pools, volumes and disks it shows (only when the NAS answers; anything missing is left out): shared folders
+(volume, size used, recycle bin, encryption), packages and containers with running or stopped, model, DSM version, uptime,
+CPU, memory, network, temperature, people signed in, DSM update waiting, and UPS (only if enabled). Alerts: a package or
+container stopped, DSM update available, UPS on battery, volume nearly full. Backup and snapshot status are not read yet.
 
 ## What to set up on the NAS (one time)
 

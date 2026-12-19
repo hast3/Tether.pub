@@ -54,6 +54,8 @@ Run `docker compose up -d` from the Tether folder itself (the updater needs that
 
 **Not tested on a real server yet:** the swap and rollback were run only against a stand-in Docker. Watch `docker compose logs updater` after the first update.
 
+**Update now:** Menu, **About** shows the version and, on the Docker install, an **Update now** button. It says "Up to date", "Update available: vX" or "Can't check right now", and is lit only when a newer version is published. Pressing it makes the updater check and apply the update straight away, then the page reloads. Without the Docker updater, About says updates are manual.
+
 ## What happens next
 - The dashboard page notices the change within about a minute and shows "Tether updated to vX, Reload". Click **Reload**.
 - Machines show a red tag "agent out of date (vX)" until their agent has updated itself. That normally clears within a few minutes after the server restarts.

@@ -249,6 +249,15 @@ func storageConds(res storage.Result, errMsg string, limit int64) []cond {
 		}
 		out = append(out, cond{Kind: "full:" + f.name, Label: fmt.Sprintf("%s is %d%% full or more", f.name, limit), Known: f.total > 0, Firing: pct >= limit, Detail: fmt.Sprintf("%d%% used, %s of %s", pct, gbText(f.used), gbText(f.total))})
 	}
+	for _, v := range res.Services { // a package or container that is installed but not running
+		out = append(out, cond{Kind: "svc:" + v.Kind + ":" + v.Name, Label: strings.ToUpper(v.Kind[:1]) + v.Kind[1:] + " " + v.Name + " is stopped", Known: true, Firing: !v.Running, Detail: "stopped"})
+	}
+	if sy := res.System; sy != nil {
+		out = append(out, cond{Kind: "dsm-update", Label: "A DSM update is waiting", Known: true, Firing: sy.UpdateWaiting, Detail: "installed " + sy.Version})
+		if sy.UPS != nil {
+			out = append(out, cond{Kind: "ups", Label: "The UPS is running on battery", Known: true, Firing: sy.UPS.OnBattery, Detail: fmt.Sprintf("%s, charge %d%%", sy.UPS.Status, sy.UPS.ChargePct)})
+		}
+	}
 	for _, d := range res.Disks {
 		out = append(out, cond{Kind: "disk:" + d.Name, Label: "Disk " + d.Name + " has a problem", Known: true, Firing: d.Health != "ok", Detail: d.Detail})
 	}

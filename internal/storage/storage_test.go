@@ -30,7 +30,19 @@ func fakeDSM(t *testing.T, pass string) *httptest.Server {
 			w.Write([]byte(`{"success":true,"data":{"sid":"SID1"}}`))
 		case r.Form.Get("method") == "load_info" && r.Form.Get("_sid") == "SID1":
 			w.Write([]byte(loadInfo))
-		default:
+		case r.Form.Get("api") == "SYNO.Core.Share":
+			w.Write([]byte(`{"success":true,"data":{"shares":[{"name":"Data","vol_path":"/volume1","encryption":0,"enable_recycle_bin":true,"share_quota_used":2528738.75}]}}`))
+		case r.Form.Get("api") == "SYNO.Core.Package":
+			w.Write([]byte(`{"success":true,"data":{"packages":[{"id":"SMBService","name":"SMBService","version":"4-1","additional":{"status":"running"}},{"id":"Drive","name":"SynologyDrive","additional":{"status":"stop"}}]}}`))
+		case r.Form.Get("api") == "SYNO.Core.System":
+			w.Write([]byte(`{"success":true,"data":{"model":"RS422+","firmware_ver":"DSM7.4.1-90080","sys_temp":49,"up_time":"621:55:3"}}`))
+		case r.Form.Get("api") == "SYNO.Core.System.Utilization":
+			w.Write([]byte(`{"success":true,"data":{"cpu":{"user_load":5,"system_load":2},"memory":{"real_usage":40},"network":[{"device":"total","rx":1715,"tx":23346}]}}`))
+		case r.Form.Get("api") == "SYNO.Core.Upgrade.Server":
+			w.Write([]byte(`{"success":true,"data":{"update":{"available":true}}}`))
+		case r.Form.Get("api") == "SYNO.Core.ExternalDevice.UPS":
+			w.Write([]byte(`{"success":true,"data":{"enable":true,"status":"OB","charge":80}}`))
+		default: // anything else (containers, connections...) answers with nothing: the page just hides it
 			w.Write([]byte(`{"success":true}`))
 		}
 	}))
@@ -53,6 +65,15 @@ func TestSynologyList(t *testing.T) {
 	if len(r.Disks) != 3 || r.Disks[0].Health != "ok" || r.Disks[0].Model != "WD40" || r.Disks[1].Health != "warn" || r.Disks[2].Health != "bad" {
 		t.Fatalf("disks: %+v", r.Disks)
 	}
+	if len(r.Shares) != 1 || r.Shares[0].Used != 2528738*1048576+786432 || !r.Shares[0].Recycle || r.Shares[0].Volume != "volume1" {
+		t.Fatalf("shares: %+v", r.Shares)
+	}
+	if len(r.Services) != 2 || !r.Services[0].Running || r.Services[1].Running || r.Services[1].Name != "SynologyDrive" {
+		t.Fatalf("services: %+v", r.Services)
+	}
+	if sy := r.System; sy == nil || sy.Model != "RS422+" || sy.CPUPct != 7 || sy.MemPct != 40 || sy.NetTx != 23346 || sy.UptimeSec != 621*3600+55*60+3 || !sy.UpdateWaiting || sy.UPS == nil || !sy.UPS.OnBattery {
+		t.Fatalf("system: %+v", sy)
+	}
 	if r.Overall() != "bad" {
 		t.Fatal("worst disk is bad, so the NAS is bad")
 	}
@@ -71,5 +92,16 @@ func TestSynologyErrors(t *testing.T) {
 	}
 	if _, err := New(Config{Type: "nope"}); err == nil {
 		t.Fatal("unknown type")
+	}
+}
+
+func TestSynologyDisksNumericOrder(t *testing.T) {
+	r, err := parseSynology([]byte(`{"disks":[{"id":"sata10","name":"Drive 10"},{"id":"x","name":"Cache"},{"id":"sata2","name":"Drive 2"},{"id":"sata1","name":"Drive 1","order":7}]}`))
+	if err != nil || len(r.Disks) != 4 {
+		t.Fatal(err, r.Disks)
+	}
+	got := r.Disks[0].Name + "," + r.Disks[1].Name + "," + r.Disks[2].Name + "," + r.Disks[3].Name
+	if got != "Drive 2,Drive 1,Drive 10,Cache" { // slot 7 from the NAS's own "order" beats the name
+		t.Fatal(got)
 	}
 }

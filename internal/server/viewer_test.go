@@ -22,7 +22,7 @@ func TestViewerReadOnly(t *testing.T) {
 		{"GET", "/api/machines", 200}, {"GET", "/api/hypervisors", 200}, {"GET", "/api/storage", 200}, {"POST", "/api/storage", 403}, {"POST", "/api/storage/x/delete", 403},
 		{"POST", "/api/machines/x/exec", 403}, {"POST", "/api/settings", 403}, {"POST", "/api/hypervisors/x/vm-action", 403},
 		{"POST", "/api/machines/x/patches/install", 403}, {"GET", "/api/credentials", 403}, {"GET", "/api/commands/1", 403},
-		{"GET", "/api/machines/x/commands", 403}, {"POST", "/api/password", 403},
+		{"GET", "/api/machines/x/commands", 403}, {"POST", "/api/password", 403}, {"POST", "/api/credentials/reveal", 403},
 	} {
 		r := httptest.NewRequest(c.method, c.path, nil)
 		r.Header.Set("X-Tether", "1")

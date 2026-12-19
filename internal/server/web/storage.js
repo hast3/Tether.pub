@@ -1,6 +1,6 @@
 "use strict";
 // Storage page: a NAS (Synology first), read-only. Same shape as Hypervisors: a type, an address and a login saved
-// encrypted on the server and never shown again. Each card shows pools, volumes and disks, asked live.
+// encrypted on the server and never shown again. Each NAS is a header card plus cards for load, space, disks, shared folders, packages and containers, asked live; parts the NAS does not answer are left out.
 
 const ST_TYPES = {
   synology: { label: "Synology DSM", host: "nas.example.org (port 5001 is assumed)", user: "Read-only account, e.g. readonly-user", secret: "Password", role: "Use a dedicated DSM account in the Administrators group (DSM only gives storage data to admins), without 2-step verification." },
@@ -11,6 +11,47 @@ ST_TYPES.agent = { label: "Linux host (Tether agent)", agent: true, role: "Pick 
 const stTB = b => b >= 1e12 ? (b / 1e12).toFixed(1) + " TB" : b >= 1e9 ? (b / 1e9).toFixed(0) + " GB" : b ? Math.round(b / 1e6) + " MB" : "-";
 const stPct = o => o.total > 0 ? Math.round(o.used * 100 / o.total) : -1;
 
+const stUp = s => { const d = Math.floor(s / 86400), hr = Math.floor(s % 86400 / 3600); return d ? `${d}d ${hr}h` : `${hr}h ${Math.floor(s % 3600 / 60)}m`; };
+const stRate = b => b >= 1048576 ? (b / 1048576).toFixed(1) + " MB/s" : Math.round(b / 1024) + " KB/s";
+const stPill = (hl, text) => h("span", { class: "pill " + hl }, text || hl);
+
+// Turns one answer from the server into cards: {level: ok|warn|bad, parts: [elements]}. A part with no data is left out, never shown as an error.
+function stRender(r) {
+  const sy = r.system, shares = r.shares || [], svc = r.services || [], issues = [];
+  for (const [kind, arr] of [["Pool", r.pools], ["Volume", r.volumes], ["Disk", r.disks]]) for (const o of arr) if (o.health !== "ok") issues.push([o.health, `${kind} ${o.name}: ${o.detail || o.status || o.health}`]);
+  for (const v of svc) if (!v.running) issues.push(["warn", `${v.kind === "package" ? "Package" : "Container"} ${v.name} is stopped`]);
+  if (sy && sy.updateWaiting) issues.push(["warn", "A DSM update is waiting"]);
+  if (sy && sy.ups && sy.ups.onBattery) issues.push(["bad", "The UPS is running on battery"]);
+  const level = issues.some(i => i[0] === "bad") ? "bad" : issues.length ? "warn" : "ok";
+  const card = (title, icon, ...kids) => h("div", { class: "card" }, h("h2", { class: "lbl" }, ic(icon), title), ...kids);
+  const space = (label, o) => o.total ? meter(label + (o.health !== "ok" ? " (" + (o.detail || o.status) + ")" : ""), stPct(o), `${stTB(o.used)} of ${stTB(o.total)} (${stPct(o)}%)`, "disk") : null;
+  const tile = (label, icon, val, sub) => h("div", { class: "stt" }, h("div", { class: "mute" }, ic(icon), label), h("b", {}, val), sub ? h("div", { class: "mute" }, sub) : null);
+  const cards = [], tiles = [];
+  if (sy) {
+    if (sy.model) tiles.push(tile("Model", "nas", sy.model));
+    if (sy.version) tiles.push(tile("DSM", "update", sy.version, sy.updateWaiting ? stPill("warn", "update waiting") : stPill("ok", "up to date")));
+    if (sy.uptimeSec) tiles.push(tile("Uptime", "history", stUp(sy.uptimeSec)));
+    tiles.push(tile("CPU", "cpu", sy.cpuPct + "%", sy.tempC ? sy.tempC + " °C" : ""), tile("Memory", "memory", sy.memPct + "%"), tile("Network", "remote", "↓ " + stRate(sy.netRx), "↑ " + stRate(sy.netTx)));
+    if (sy.connections) tiles.push(tile("Signed in", "tokens", String(sy.connections)));
+    if (sy.ups) tiles.push(tile("UPS", "ups", sy.ups.chargePct + "%", stPill(sy.ups.onBattery ? "bad" : "ok", sy.ups.onBattery ? "on battery" : "mains")));
+  }
+  if (r.disks.length) cards.push(card(`Drive bays (${r.disks.length})`, "hdd", h("div", { class: "bays" }, ...r.disks.map(d => h("div", { class: "bay " + d.health, title: d.detail || "" },
+    h("div", {}, ic("hdd", 18), h("b", {}, d.name)), stPill(d.health, d.health === "ok" ? "healthy" : d.health === "warn" ? "check" : "failing"),
+    h("div", { class: "mute" }, [stTB(d.size), d.tempC ? d.tempC + " °C" : ""].filter(x => x && x !== "-").join(" · ")), h("div", { class: "mute" }, d.detail || d.model || ""))))));
+  const spaceRows = (r.volumes.length ? r.volumes : r.pools).map(o => space(o.name + (o.kind || o.fs ? " · " + (o.kind || o.fs) : ""), o)).filter(Boolean);
+  if (spaceRows.length) cards.push(card("Volumes", "disk", ...spaceRows));
+  if (shares.length) cards.push(card(`Shared folders (${shares.length})`, "folder", h("div", { class: "scroll" }, h("table", {}, h("tr", {}, ...["Folder", "Volume", "Used", "Recycle bin", "Encrypted"].map(t => h("th", {}, t))),
+    ...shares.map(x => h("tr", {}, h("td", {}, x.name), h("td", { class: "mute" }, x.volume), h("td", {}, x.used ? stTB(x.used) : "-"), h("td", {}, x.recycle ? "on" : "off"), h("td", {}, x.encrypted ? "yes" : "no")))))));
+  for (const [kind, title, icon] of [["package", "Packages", "package"], ["container", "Containers", "docker"]]) {
+    const l = svc.filter(v => v.kind === kind).sort((a, b) => a.running - b.running || a.name.localeCompare(b.name));
+    if (l.length) cards.push(card(`${title} (${l.filter(v => v.running).length} of ${l.length} running)`, icon, h("div", { class: "chips" },
+      ...l.map(v => h("span", { class: "chip", title: v.version || "" }, h("span", {}, v.name), stPill(v.running ? "ok" : "warn", v.running ? "running" : "stopped"))))));
+  }
+  const alerts = issues.length ? h("div", { class: "card", style: "margin-bottom:12px;border-color:var(--" + level + ")" }, h("h2", { class: "lbl" }, ic("warning"), "Needs a look"), ...issues.map(i => h("div", {}, stPill(i[0]), " " + i[1]))) : null;
+  const body = cards.length ? h("div", { class: "stack" }, ...cards) : h("p", { class: "mute" }, "Nothing reported (or this login cannot see any storage).");
+  return { level, alerts, tiles: tiles.length ? h("div", { class: "stiles" }, ...tiles) : null, body };
+}
+
 async function showStorage() {
   setNav("storage"); clearInterval(timer);
   const list = h("div"), err = h("div", { class: "err" });
@@ -19,25 +60,20 @@ async function showStorage() {
     list.replaceChildren(...cs.map(card), ...(cs.length ? [] : [h("p", { class: "mute" }, "No storage connected yet. Add one below.")]));
   }
   function card(c) {
-    const body = h("div", { class: "mute" }, "Asking…");
-    const row = (o, extra) => h("tr", {}, h("td", {}, o.name), h("td", {}, hvPill(o.health), o.detail ? " " + o.detail : ""), h("td", {}, ...extra));
+    const body = h("div", { class: "mute" }, "Asking…"), pill = h("span", { class: "pill" }), alerts = h("div"), tiles = h("div");
     async function refresh() {
       body.className = "mute"; body.textContent = "Asking…";
       try {
-        const r = await api(`api/storage/${c.id}/data`);
-        const used = o => o.total ? `${stTB(o.used)} of ${stTB(o.total)} (${stPct(o)}%)` : "-";
-        body.className = "";
-        body.replaceChildren(
-          r.pools.length ? h("table", {}, h("tr", {}, ...["Pool", "Health", "Used"].map(t => h("th", {}, t))), ...r.pools.map(p => row(p, [(p.kind ? p.kind + " · " : "") + used(p)]))) : null,
-          r.volumes.length ? h("table", {}, h("tr", {}, ...["Volume", "Health", "Used"].map(t => h("th", {}, t))), ...r.volumes.map(v => row(v, [(v.fs ? v.fs + " · " : "") + used(v)]))) : null,
-          r.disks.length ? h("table", {}, h("tr", {}, ...["Disk", "Health", "Size"].map(t => h("th", {}, t))), ...r.disks.map(d => row(d, [[d.model, stTB(d.size), d.tempC ? d.tempC + " °C" : ""].filter(Boolean).join(" · ")]))) : null,
-          r.pools.length + r.volumes.length + r.disks.length ? null : h("p", { class: "mute" }, "Nothing reported (or this login cannot see any storage)."));
-      } catch (e) { body.className = "err"; body.textContent = e.message; }
+        const r = await api(`api/storage/${c.id}/data`), x = stRender(r);
+        body.className = ""; body.replaceChildren(x.body); alerts.replaceChildren(...(x.alerts ? [x.alerts] : [])); tiles.replaceChildren(...(x.tiles ? [x.tiles] : []));
+        pill.className = "pill " + x.level; pill.textContent = { ok: "OK", warn: "Warning", bad: "Problem" }[x.level];
+      } catch (e) { body.className = "err"; body.textContent = e.message; alerts.replaceChildren(); tiles.replaceChildren(); pill.className = "pill bad"; pill.textContent = "Unreachable"; }
     }
     refresh();
-    return h("div", { class: "card", style: "margin-bottom:12px" }, h("div", { class: "bar-row" },
-      h("span", {}, h("strong", {}, c.name), " ", h("span", { class: "pill" }, (ST_TYPES[c.type] || { label: c.type }).label), " ", h("span", { class: "mute" }, c.host)),
-      h("span", {}, h("button", { onclick: refresh }, "Refresh"), " ", h("button", { class: "link", onclick: async () => { if (confirm(`Remove "${c.name}"? Its saved login is deleted too. Nothing on the NAS changes.`)) { await api(`api/storage/${c.id}/delete`, {}); load(); } } }, "Remove"))), body);
+    return h("div", { style: "margin-bottom:24px" }, alerts, h("div", { class: "card", style: "margin-bottom:12px" }, h("div", { class: "bar-row", style: "margin-bottom:2px" },
+      h("h2", { class: "lbl", style: "margin:0" }, ic("nas", 20), c.name, " ", pill),
+      h("span", {}, h("button", { onclick: refresh }, "Refresh"), " ", h("button", { class: "link", onclick: async () => { if (confirm(`Remove "${c.name}"? Its saved login is deleted too. Nothing on the NAS changes.`)) { await api(`api/storage/${c.id}/delete`, {}); load(); } } }, "Remove"))),
+      h("div", { class: "mute" }, (ST_TYPES[c.type] || { label: c.type }).label + " · " + c.host), tiles), body);
   }
   const type = h("select", {}, ...Object.entries(ST_TYPES).map(([k, t]) => h("option", { value: k }, t.label)));
   const name = h("input", { placeholder: "A name you will recognise", maxlength: "60" }), host = h("input", {}), user = h("input", { autocomplete: "off" }),

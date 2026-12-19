@@ -206,7 +206,7 @@ func viewerMay(r *http.Request) bool {
 	if r.Method != http.MethodGet {
 		return false
 	}
-	for _, bad := range []string{"/api/credentials", "/api/tokens", "/api/enroll-tokens", "/api/lan-key", "/api/setup-installer", "/api/commands/"} {
+	for _, bad := range []string{"/api/credentials", "/api/tokens", "/api/enroll-tokens", "/api/lan-key", "/api/setup-installer", "/api/commands/", "/api/flow-runs/"} {
 		if strings.HasPrefix(p, bad) {
 			return false
 		}

@@ -19,6 +19,8 @@ function route() {
 addEventListener("hashchange", route);
 
 // h builds elements with textContent only, so server data is never parsed as HTML.
+// replaceChildren(null) would print the word "null"; skip empty slots like h() does.
+{ const rc = Element.prototype.replaceChildren; Element.prototype.replaceChildren = function (...k) { return rc.apply(this, k.filter(c => c != null && c !== false)); }; }
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) k.startsWith("on") ? (e[k] = v) : v === false ? 0 : e.setAttribute(k, v === true ? "" : v);

@@ -29,7 +29,7 @@ You should see lines like these, the last one being the finish line:
 
 (The RustDesk line is normal and harmless; see [optional.md](../optional.md#rustdesk) if you use RustDesk.)
 
-**3. Look at the dashboard.** Within a few seconds a new card with the machine's host name appears on **Machines**, with a green online icon and live CPU, memory and disk.
+**3. Look at the dashboard.** Within a few seconds a new card with the machine's host name appears on **Endpoints**, with a green online icon and live CPU, memory and disk.
 
 ## Check it worked
     systemctl status tether-agent        # should say: active (running)

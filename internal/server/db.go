@@ -68,6 +68,9 @@ func openDB(path string) (*sql.DB, error) {
 	if _, err = db.Exec(schemaPatches); err != nil {
 		return db, err
 	}
+	if _, err = db.Exec(schemaFlows + schemaFlowState); err != nil {
+		return db, err
+	}
 	if _, err = db.Exec(schemaUpdWin); err != nil {
 		return db, err
 	}
@@ -87,6 +90,7 @@ func openDB(path string) (*sql.DB, error) {
 	db.Exec(`ALTER TABLE enroll_tokens ADD COLUMN uses INTEGER NOT NULL DEFAULT 0`)
 	db.Exec(`ALTER TABLE enroll_tokens ADD COLUMN label TEXT NOT NULL DEFAULT ''`)
 	db.Exec(`ALTER TABLE enroll_tokens ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0`)
+	db.Exec(`ALTER TABLE alert_state ADD COLUMN ack INTEGER NOT NULL DEFAULT 0`) // the "since" a person dismissed; a new firing has a new since
 	db.Exec(`ALTER TABLE kb ADD COLUMN category TEXT NOT NULL DEFAULT 'How-to'`) // existing notes are all how-tos
 	return db, nil
 }

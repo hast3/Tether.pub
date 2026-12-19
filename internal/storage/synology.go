@@ -8,14 +8,15 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// synology talks to the DSM web API (SYNO.API.Auth, then SYNO.Storage.CGI.Storage load_info). Read-only:
-// the only calls are login, load_info and logout. Credentials go in the POST body, never the URL.
-// Untested on a real NAS: written from the DSM API as documented and seen in public clients.
+// synology talks to the DSM web API (SYNO.API.Auth, then SYNO.Storage.CGI.Storage load_info, then read-only
+// list/get calls for shares, packages, containers, system load, update and UPS). Never changes anything. Credentials go in the POST body, never the URL.
+// Probed against a real RS422+ on DSM 7.4 (scratch/2026-12-18-synology). Hyper Backup and Snapshot Replication are not read: not installed there.
 type synology struct{ c Config }
 
 // num reads a byte count that DSM sends as a number or as a string.
@@ -83,8 +84,9 @@ func (s *synology) List(ctx context.Context) (Result, error) {
 	base = strings.TrimRight(base, "/")
 	cl := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: s.c.Insecure}},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	sess := "Tether" + strconv.FormatInt(time.Now().UnixNano(), 36) // own session per poll: one poll logging out must not end another
 	d, err := s.call(ctx, cl, base, "auth.cgi", url.Values{"api": {"SYNO.API.Auth"}, "version": {"6"}, "method": {"login"},
-		"account": {s.c.User}, "passwd": {s.c.Secret}, "session": {"Tether"}, "format": {"sid"}})
+		"account": {s.c.User}, "passwd": {s.c.Secret}, "session": {sess}, "format": {"sid"}})
 	if err != nil {
 		return Result{}, err
 	}
@@ -92,12 +94,128 @@ func (s *synology) List(ctx context.Context) (Result, error) {
 	if json.Unmarshal(d, &sid) != nil || sid.Sid == "" {
 		return Result{}, fmt.Errorf("the Synology login gave no session")
 	}
-	defer s.call(context.Background(), cl, base, "auth.cgi", url.Values{"api": {"SYNO.API.Auth"}, "version": {"6"}, "method": {"logout"}, "session": {"Tether"}, "_sid": {sid.Sid}})
+	defer s.call(context.Background(), cl, base, "auth.cgi", url.Values{"api": {"SYNO.API.Auth"}, "version": {"6"}, "method": {"logout"}, "session": {sess}, "_sid": {sid.Sid}})
 	d, err = s.call(ctx, cl, base, "entry.cgi", url.Values{"api": {"SYNO.Storage.CGI.Storage"}, "version": {"1"}, "method": {"load_info"}, "_sid": {sid.Sid}})
 	if err != nil {
 		return Result{}, err
 	}
-	return parseSynology(d)
+	res, err := parseSynology(d)
+	if err != nil {
+		return res, err
+	}
+	// Everything below is a bonus: an API that is missing or refuses this account just leaves its part out.
+	get := func(api string, v int, method string, extra url.Values) json.RawMessage {
+		f := url.Values{"api": {api}, "version": {strconv.Itoa(v)}, "method": {method}, "_sid": {sid.Sid}}
+		for k, x := range extra {
+			f[k] = x
+		}
+		d, err := s.call(ctx, cl, base, "entry.cgi", f)
+		if err != nil {
+			return nil
+		}
+		return d
+	}
+	synoExtras(&res, get)
+	return res, nil
+}
+
+// synoExtras fills shares, packages, containers and the system block from read-only DSM calls.
+func synoExtras(r *Result, get func(api string, v int, method string, extra url.Values) json.RawMessage) {
+	if d := get("SYNO.Core.Share", 1, "list", url.Values{"additional": {`["recyclebin","share_quota","encryption"]`}}); d != nil {
+		var in struct {
+			Shares []struct {
+				Name       string
+				VolPath    string  `json:"vol_path"`
+				Encryption int
+				Recycle    bool    `json:"enable_recycle_bin"`
+				UsedMB     float64 `json:"share_quota_used"`
+			}
+		}
+		json.Unmarshal(d, &in)
+		for _, x := range in.Shares {
+			r.Shares = append(r.Shares, Share{Name: x.Name, Volume: strings.TrimPrefix(x.VolPath, "/"), Used: int64(x.UsedMB * 1048576), Recycle: x.Recycle, Encrypted: x.Encryption != 0})
+		}
+	}
+	if d := get("SYNO.Core.Package", 2, "list", url.Values{"additional": {`["status"]`}}); d != nil {
+		var in struct {
+			Packages []struct {
+				ID, Name, Version string
+				Additional        struct{ Status string }
+			}
+		}
+		json.Unmarshal(d, &in)
+		for _, x := range in.Packages {
+			r.Services = append(r.Services, Service{Name: first(x.Name, x.ID), Kind: "package", Version: x.Version, Running: x.Additional.Status == "running"})
+		}
+	}
+	if d := get("SYNO.Docker.Container", 1, "list", url.Values{"limit": {"-1"}, "offset": {"0"}, "type": {"all"}}); d != nil {
+		var in struct{ Containers []struct{ Name, Status, Image string } }
+		json.Unmarshal(d, &in)
+		for _, x := range in.Containers {
+			r.Services = append(r.Services, Service{Name: strings.TrimPrefix(x.Name, "/"), Kind: "container", Version: x.Image, Running: x.Status == "running"})
+		}
+	}
+	sys := &System{}
+	if d := get("SYNO.Core.System", 3, "info", nil); d != nil {
+		var in struct {
+			Model string
+			FW    string `json:"firmware_ver"`
+			Temp  num    `json:"sys_temp"`
+			Up    string `json:"up_time"` // hours:minutes:seconds
+		}
+		json.Unmarshal(d, &in)
+		sys.Model, sys.Version, sys.TempC = in.Model, in.FW, int(in.Temp)
+		var h, m, sec int64
+		fmt.Sscanf(in.Up, "%d:%d:%d", &h, &m, &sec)
+		sys.UptimeSec = h*3600 + m*60 + sec
+	}
+	if d := get("SYNO.Core.System.Utilization", 1, "get", nil); d != nil {
+		var in struct {
+			CPU struct {
+				User num `json:"user_load"`
+				Sys  num `json:"system_load"`
+			} `json:"cpu"`
+			Mem struct {
+				Usage num `json:"real_usage"`
+			} `json:"memory"`
+			Net []struct {
+				Device string
+				Rx, Tx num
+			} `json:"network"`
+		}
+		json.Unmarshal(d, &in)
+		sys.CPUPct, sys.MemPct = int(in.CPU.User+in.CPU.Sys), int(in.Mem.Usage)
+		for _, n := range in.Net {
+			if n.Device == "total" {
+				sys.NetRx, sys.NetTx = int64(n.Rx), int64(n.Tx)
+			}
+		}
+	}
+	if d := get("SYNO.Core.CurrentConnection", 1, "list", nil); d != nil {
+		var in struct{ Items []json.RawMessage }
+		json.Unmarshal(d, &in)
+		sys.Connections = len(in.Items)
+	}
+	if d := get("SYNO.Core.Upgrade.Server", 4, "check", nil); d != nil {
+		var in struct{ Update struct{ Available bool } }
+		json.Unmarshal(d, &in)
+		sys.UpdateWaiting = in.Update.Available
+	}
+	if d := get("SYNO.Core.ExternalDevice.UPS", 1, "get", nil); d != nil {
+		var in struct {
+			Enable bool
+			Status string
+			Charge num
+		}
+		json.Unmarshal(d, &in)
+		if in.Enable && !strings.Contains(in.Status, "unknown") {
+			st := strings.ToLower(in.Status)
+			sys.UPS = &UPS{Status: in.Status, ChargePct: int(in.Charge), OnBattery: strings.Contains(st, "battery") || strings.HasPrefix(st, "ob")}
+		}
+	}
+	if sys.Model != "" || sys.Version != "" {
+		r.System = sys
+	}
 }
 
 // synoHealth maps a DSM pool or volume status word.
@@ -117,7 +235,7 @@ func parseSynology(body []byte) (Result, error) {
 		Disks []struct {
 			ID, Name, Model, Status string
 			SmartStatus             string `json:"smart_status"`
-			Temp                    num
+			Temp, Order, NumID      num
 			SizeTotal               num  `json:"size_total"`
 			BadSector               bool `json:"exceed_bad_sector_thr"`
 			LowLife                 bool `json:"below_remain_life_thr"`
@@ -158,9 +276,29 @@ func parseSynology(body []byte) (Result, error) {
 		case st == "not_use":
 			d = "not in a pool"
 		}
-		r.Disks = append(r.Disks, Disk{Name: first(k.Name, k.ID), Model: strings.TrimSpace(k.Model), Health: h, Detail: d, TempC: int(k.Temp), Size: int64(k.SizeTotal)})
+		slot := int(k.Order) // the NAS's own slot; else num_id; else the number in "Drive 3" / "sata3"
+		if slot == 0 {
+			slot = int(k.NumID)
+		}
+		if slot == 0 {
+			slot = trailingNum(first(k.Name, k.ID))
+		}
+		r.Disks = append(r.Disks, Disk{Name: first(k.Name, k.ID), Slot: slot, Model: strings.TrimSpace(k.Model), Health: h, Detail: d, TempC: int(k.Temp), Size: int64(k.SizeTotal)})
 	}
+	sort.SliceStable(r.Disks, func(i, j int) bool { // numeric slot order; unnumbered disks last, in DSM's order
+		a, b := r.Disks[i].Slot, r.Disks[j].Slot
+		return a > 0 && (b == 0 || a < b)
+	})
 	return r, nil
+}
+
+func trailingNum(s string) int {
+	i := len(s)
+	for i > 0 && s[i-1] >= '0' && s[i-1] <= '9' {
+		i--
+	}
+	n, _ := strconv.Atoi(s[i:])
+	return n
 }
 
 func first(a, b string) string {

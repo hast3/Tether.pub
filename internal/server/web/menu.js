@@ -51,7 +51,7 @@ function openThemes() {
   draw(); dlg.onclose = () => dlg.remove(); document.body.append(dlg); dlg.showModal();
 }
 
-// ---- Credentials: names and "set / not set" only. A value is never sent back to the page. ----
+// ---- Credentials: the list has names and usernames; a password is fetched one at a time by Show and never sits in the list. ----
 async function showCredentials(preset) { // preset: machine id, from the Credentials button on a machine page
   setNav("credentials"); clearInterval(timer);
   const groups = h("div"), err = h("div", { class: "err" }), ok = h("div", { class: "mute" });
@@ -62,11 +62,16 @@ async function showCredentials(preset) { // preset: machine id, from the Credent
     const gs = await api("api/credentials"), keep = where.value || preset;
     where.replaceChildren(...gs.map(g => h("option", { value: g.machine }, g.name))); if (keep) where.value = keep;
     groups.replaceChildren(...gs.map(g => h("div", { class: "card", style: "margin-bottom:12px" }, h("strong", {}, g.name),
-      h("table", {}, ...g.items.map(i => h("tr", {}, h("td", {}, i.name), h("td", {}, h("span", { class: "pill " + (i.set ? "ok" : "") }, i.set ? "set" : "not set")), h("td", { class: "mute" }, i.set ? "saved " + when(i.updated) : ""),
-        h("td", {}, i.set ? h("button", { class: "link", onclick: async () => { if (confirm(`Delete "${i.name}" for ${g.name}?`)) { await api("api/credentials/delete", { machine: g.machine, name: i.name }); load(); } } }, "Delete") : null)))))));
+      h("table", {}, ...g.items.map(i => { const pw = h("code", {}), sh = h("button", { class: "link" }, "Show"); let on = false;
+        sh.onclick = async () => { if (on) { pw.textContent = ""; sh.textContent = "Show"; on = false; return; } // second press hides it again
+          try { const r = await api("api/credentials/reveal", { machine: g.machine, name: i.name }); pw.textContent = r.secret; sh.textContent = "Hide"; on = true; } catch (e) { err.textContent = e.message; } };
+        return h("tr", {}, h("td", {}, i.name), h("td", {}, i.username || ""), h("td", {}, h("span", { class: "pill " + (i.set ? "ok" : "") }, i.set ? "set" : "not set")), h("td", { class: "mute" }, i.set ? "saved " + when(i.updated) : ""),
+          h("td", {}, i.set ? sh : null, " ", pw),
+          h("td", {}, i.set ? h("button", { class: "link", onclick: () => { where.value = g.machine; name.value = i.name; user.value = i.username || ""; secret.value = ""; secret.focus(); } }, "Replace") : null),
+          h("td", {}, i.set ? h("button", { class: "link", onclick: async () => { if (confirm(`Delete "${i.name}" for ${g.name}?`)) { await api("api/credentials/delete", { machine: g.machine, name: i.name }); load(); } } }, "Delete") : null)); })))));
   }
   const form = h("form", { class: "card", style: "margin-bottom:12px" }, h("strong", {}, "Save a credential"),
-    h("p", { class: "mute" }, "Saved encrypted on the server. Once saved it is never shown again, not even to you: to change it, save a new one over it."),
+    h("p", { class: "mute" }, "Saved encrypted on the server. Use Show on a saved entry to see its password, or Replace to save a new one over it."),
     h("label", {}, "Where"), where, h("label", {}, "Name"), name, names, h("label", {}, "Username"), user, h("label", {}, "Secret"), secret, err, ok, h("button", { class: "primary", type: "submit" }, "Save"));
   form.onsubmit = async ev => {
     ev.preventDefault(); err.textContent = ok.textContent = "";
