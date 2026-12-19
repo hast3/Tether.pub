@@ -14,7 +14,7 @@ const go = r => location.hash === "#" + r ? route() : (location.hash = r);
 function route() {
   if (!authed) return;
   const [p, a, b] = location.hash.slice(1).split("/");
-  ({ overview: showOverview, alerts: showAlerts, scripts: showScripts, automations: showAutomations, hypervisors: showHypervisors, storage: showStorage, network: showNetwork, updates: showUpdates, kb: showKB, audit: showAudit, tokens: showTokens, password: showPassword, about: showAbout, credentials: () => showCredentials(a), settings: showSettings }[p] || (p === "machine" && a ? () => showMachine(a, b) : showMachines))();
+  ({ overview: showOverview, alerts: showAlerts, scripts: showScripts, automations: showAutomations, hypervisors: showHypervisors, backups: showBackups, storage: showStorage, network: showNetwork, updates: showUpdates, kb: showKB, audit: showAudit, tokens: showTokens, password: showPassword, about: showAbout, credentials: () => showCredentials(a), settings: showSettings }[p] || (p === "machine" && a ? () => showMachine(a, b) : showMachines))();
 }
 addEventListener("hashchange", route);
 
@@ -54,6 +54,11 @@ const GCOL = { red: "#e5484d", orange: "#f08c32", yellow: "#e5c322", green: "#3f
 // Row of colour dots; the chosen one has a ring. Clicking the chosen one again clears it ("" = none).
 const swatches = (cur, pick) => h("span", { class: "swatches", role: "group", "aria-label": "Group colour" }, ...Object.entries(GCOL).map(([n, hex]) => h("button", { class: "sw" + (cur === n ? " on" : ""), title: n, "aria-label": n, "aria-pressed": String(cur === n), style: "background:" + hex, onclick: () => pick(cur === n ? "" : n) })));
 const ic = (n, s = 16) => h("img", { src: `icons/${n}.svg`, alt: "", width: s, height: s, class: "ic" });
+// Shared page pieces (Knowledge, Updates, Scripts, Alerts): heading with icon, header tile, "Needs a look" box (level = warn or bad), status dot.
+const pageHead = (icon, title, ...right) => h("div", { class: "bar-row" }, h("h2", { class: "lbl", style: "margin:0" }, ic(icon, 22), title), h("span", { class: "row", style: "margin:0;flex-wrap:nowrap" }, ...right));
+const tile = (label, icon, val, sub, level) => h("div", { class: "stt" + (level ? " " + level : "") }, h("div", { class: "mute" }, ic(icon), label), h("b", {}, val), sub ? h("div", { class: "mute" }, sub) : null);
+const needsLook = (level, ...rows) => rows.length ? h("div", { class: "card", style: "margin-bottom:12px;border-color:var(--" + level + ")" }, h("h2", { class: "lbl" }, ic("warning"), "Needs a look"), ...rows) : null;
+const sdot = (lv, t) => h("span", { class: "vdot " + lv, title: t || lv });
 function meter(label, pct, right, icon) {
   const cls = pct > 90 ? "bad" : pct > 75 ? "warn" : "";
   const fill = h("i", { class: cls }); fill.style.width = Math.min(100, pct) + "%";
@@ -162,7 +167,7 @@ async function showMachines() {
     const s = m.stats, hello = m.hello || {}, open = () => go("machine/" + m.id);
     const gc = (m.groups || []).map(id => groups.find(g => g.id === id)).find(g => g && GCOL[g.color]); // first coloured group
     const c = h("div", { class: "card click" + (gc ? " gc" : ""), tabindex: "0", onclick: open, ...(gc ? { style: "--gc:" + GCOL[gc.color] } : {}) },
-      h("h2", {}, h("span", { class: "lbl" }, h("button", { class: "lbl open", onclick: e => { e.stopPropagation(); open(); } }, "Open ›"), osIcon(m, 20), kindIcon(m, 20), h("span", { class: "mname", title: m.name }, m.name), serverBadge(m, 18), hasRd(m) ? rdBtn(m, true) : null), h("span", { class: "lbl" }, agentIcon(m), ic(m.online ? "online" : "offline", 20))),
+      h("h2", {}, h("span", { class: "lbl" }, h("button", { class: "lbl open", onclick: e => { e.stopPropagation(); open(); } }, ic("open", 14), "Open"), osIcon(m, 20), kindIcon(m, 20), h("span", { class: "mname", title: m.name }, m.name), serverBadge(m, 18), hasRd(m) ? rdBtn(m, true) : null), h("span", { class: "lbl" }, agentIcon(m), ic(m.online ? "online" : "offline", 20))),
       h("div", { class: "mute" }, m.online ? `${hello.os || m.os} ${hello.arch || ""}${isVirtual(m, vmOf) ? " · VM" : ""} · up ${uptime(s.uptime)}` : "Offline · last seen " + (m.lastSeen ? when(m.lastSeen) : "never")));
     const ref = vmOf(m); // an ESXi VM we may control: the row is kept between redraws so an open panel survives
     if (ref) {
@@ -253,7 +258,7 @@ async function showMachine(id, tabId) {
   const tab = TABS.find(t => t.id === tabId) || TABS[0];
   const head = h("div"), vmslot = h("div"), panel = h("div");
   const tabs = h("div", { class: "tabs", role: "tablist" }, ...TABS.map(t => h("button", { class: "tab" + (t === tab ? " on" : ""), role: "tab", title: t.about, onclick: () => go(`machine/${id}/${t.id}`) }, ic(t.icon, 14), t.label)));
-  app.replaceChildren(h("button", { class: "link", style: "padding-left:0", onclick: () => go("machines") }, "‹ Back to endpoints"), head, vmslot, tabs, h("div", { class: "mute", style: "margin-bottom:10px" }, tab.about), panel);
+  app.replaceChildren(h("button", { class: "link lbl", style: "padding-left:0", onclick: () => go("machines") }, ic("back", 16), "Back to endpoints"), head, vmslot, tabs, h("div", { class: "mute", style: "margin-bottom:10px" }, tab.about), panel);
   let first = true;
   async function refresh() {
     let m, groups = []; try { [m, groups] = await Promise.all([getMachines().then(l => l.find(x => x.id == id)), api("api/groups")]); } catch { return; }

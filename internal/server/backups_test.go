@@ -1,55 +1,43 @@
 package server
 
 import (
+	"context"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/hast3/tether/internal/proto"
+	"github.com/hast3/tether/internal/hv"
 )
 
-func TestBackupAgeAlertFiresOnceAndRecovers(t *testing.T) {
-	s := testServer(t)
-	var sent []string
-	s.notify = func(m string) string { sent = append(sent, m); return "sent" }
-	s.db.Exec(`INSERT INTO machines(id,name,os,key_hash,created,last_seen) VALUES('m1','SERVICES-1','linux','k',1,?)`, now())
-	s.liveState["m1"] = &live{hello: proto.Hello{Version: "0.0.14"}}
-	s.db.Exec(`INSERT INTO backup_watch(machine,path) VALUES('m1','/backup')`)
-	s.checkAlerts() // not checked yet: no alert
-	s.storeBackups("m1", []proto.BackupRep{{Path: "/backup", Newest: now() - 40*3600, Files: 3}})
-	s.checkAlerts()
-	s.checkAlerts() // same state: no second message
-	if len(sent) != 1 || !strings.Contains(sent[0], "/backup") {
-		t.Fatalf("want one backup alert, got %v", sent)
-	}
-	s.storeBackups("m1", []proto.BackupRep{{Path: "/backup", Newest: now() - 3600, Files: 4}})
-	s.checkAlerts()
-	if len(sent) != 2 || !strings.Contains(sent[1], "recovered") {
-		t.Fatalf("want one recovery message, got %v", sent)
-	}
-	rec := httptest.NewRecorder()
-	s.handleMachines(rec, httptest.NewRequest("GET", "/api/machines", nil))
-	if !strings.Contains(rec.Body.String(), `"backupMax":36`) || !strings.Contains(rec.Body.String(), `"/backup"`) {
-		t.Fatalf("machine list lacks backup info: %s", rec.Body.String())
-	}
+type fakeBackups struct{ fakeHV }
+
+func (fakeBackups) Backups(context.Context, time.Time) (hv.BackupResult, error) {
+	n := time.Now().Unix()
+	return hv.BackupResult{Storages: []string{"pbs"}, Items: []hv.BackupItem{
+		{VMID: 1, Name: "fresh", Newest: n - 3600, Result: "Success"},
+		{VMID: 2, Name: "stale", Newest: n - 40*3600, Result: "Success"},
+		{VMID: 3, Name: "failed", Newest: n - 3600, Result: "Failed"},
+		{VMID: 4, Name: "none"},
+	}}, nil
 }
 
-func TestBackupOmitHidesBackupsAndAlerts(t *testing.T) {
+func TestProxmoxBackupsEndpoint(t *testing.T) {
 	s := testServer(t)
-	var sent []string
-	s.notify = func(m string) string { sent = append(sent, m); return "sent" }
-	s.db.Exec(`INSERT INTO machines(id,name,os,key_hash,created,last_seen) VALUES('m1','SERVICES-1','linux','k',1,?)`, now())
-	s.liveState["m1"] = &live{hello: proto.Hello{Version: "0.0.14"}}
-	s.db.Exec(`INSERT INTO backup_watch(machine,path) VALUES('m1','/backup')`)
-	s.db.Exec(`INSERT OR REPLACE INTO settings(k,v) VALUES('backup_omit','m1')`)
-	s.storeBackups("m1", []proto.BackupRep{{Path: "/backup", Newest: now() - 40*3600, Files: 3}})
-	s.checkAlerts()
-	if len(sent) != 0 {
-		t.Fatalf("omitted machine must not alert, got %v", sent)
+	pveBackupCache.val = nil
+	s.hvNew = func(c hv.Config) (hv.Provider, error) { return fakeBackups{fakeHV{c}}, nil }
+	if rec := hvPost(s, "/api/hypervisors", `{"name":"pve","type":"proxmox","host":"192.0.2.5","username":"ro@pve!t","secret":"TOP-SECRET-VALUE"}`); rec.Code != 200 {
+		t.Fatal(rec.Code, rec.Body)
 	}
 	rec := httptest.NewRecorder()
-	s.handleMachines(rec, httptest.NewRequest("GET", "/api/machines", nil))
-	if b := rec.Body.String(); !strings.Contains(b, `"backupOmit":true`) || strings.Contains(b, `"/backup"`) {
-		t.Fatalf("omitted machine still shows backups: %s", b)
+	s.handleBackupsProxmox(rec, httptest.NewRequest("GET", "/api/backups/proxmox", nil))
+	b := rec.Body.String()
+	for _, want := range []string{`"name":"fresh"`, `"level":"ok"`, `"level":"bad"`} {
+		if !strings.Contains(b, want) {
+			t.Fatalf("missing %s in %s", want, b)
+		}
+	}
+	if strings.Count(b, `"level":"bad"`) != 3 || strings.Contains(b, "TOP-SECRET") { // stale, failed, none
+		t.Fatalf("levels wrong or secret leaked: %s", b)
 	}
 }

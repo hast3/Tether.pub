@@ -9,13 +9,14 @@ let upSel = new Set();
 
 async function showUpdates() {
   setNav("updates"); clearInterval(timer);
-  const band = h("div", { class: "card upband" }), strip = h("div", { class: "card", style: "margin-bottom:12px" }), table = h("div", { class: "card" }), bar = h("div", { class: "upbar", hidden: "" }), out = h("pre", { hidden: "" }), err = h("div", { class: "err" });
+  const band = h("div", { class: "card upband" }), look = h("div"), strip = h("div", { style: "margin-bottom:12px" }), table = h("div", { class: "card" }), bar = h("div", { class: "upbar", hidden: "" }), out = h("pre", { hidden: "" }), err = h("div", { class: "err" });
   let ms = [], sch = { windows: [], last: {}, now: 0 };
   const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const when = w => `${DAYS[w.weekday].slice(0, 3)} ${w.at}`;
   const timeOf = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   const pt = m => m.patches && !m.patches.err ? m.patches : null;
   const rows = () => ms.filter(m => (!upFilter.sec || (pt(m) || {}).security) && (!upFilter.reboot || (pt(m) || {}).reboot) && (upFilter.os === "all" || (upFilter.os === "linux") === upLinux(m)));
+  const sorted = l => [...l].sort((a, b) => a.name.localeCompare(b.name)); // fixed default order (by name) until a heading is clicked
   const SORT_COLS = ["Machine", "Waiting", "Security", "Checked"], SORT_GET = [m => m.name.toLowerCase(), m => pt(m) ? pt(m).pending : -1, m => pt(m) ? pt(m).security || 0 : -1, m => m.patches ? m.patches.updated || 0 : 0];
   const tickable = m => !upBlock(m) && m.online && pt(m);
 
@@ -43,15 +44,18 @@ async function showUpdates() {
       lines.push(h("div", { class: "uplast" }, h("b", {}, "Last run "), `${sch.last.label} (${ago(sch.last.started)} ago): ${inst.length ? `${done} of ${inst.length} installed, ` : ""}${rest} restarted${bad.length ? `, ${bad.length} problem(s)` : ", all fine"}`),
         ...bad.map(i => h("div", { style: "color:var(--bad)" }, h("a", { href: `#machine/${i.machine}/patching` }, i.name), ": " + i.result)));
     }
-    band.replaceChildren(...lines);
+    band.replaceChildren(h("h2", { class: "lbl" }, ic("schedules"), "Schedule"), ...lines);
   }
   function draw() {
     drawBand();
     const live = ms.filter(m => !upBlock(m) && pt(m)), P = live.map(pt);
-    const stat = (n, l, bad) => h("span", { class: "stat" }, h("b", { style: bad && n ? "color:var(--bad)" : "" }, String(n)), h("span", { class: "mute" }, l));
-    const oldest = live.length ? Math.min(...live.map(m => m.patches.updated)) : 0;
-    strip.replaceChildren(stat(P.filter(p => p.pending).length, "machines out of date"), stat(P.reduce((a, p) => a + (p.security || 0), 0), "security updates waiting", true), stat(P.filter(p => p.reboot).length, "need a restart"),
-      h("span", { class: "stat" }, h("b", {}, oldest ? ago(oldest) : "-"), h("span", { class: "mute" }, "oldest check (each machine's is in the table)")));
+    const oldest = live.length ? Math.min(...live.map(m => m.patches.updated)) : 0, sec = P.reduce((a, p) => a + (p.security || 0), 0), old = P.filter(p => p.pending).length, rb = P.filter(p => p.reboot).length;
+    strip.replaceChildren(h("div", { class: "stiles", style: "margin:0" }, tile("Out of date", "update", String(old), "machines", sec ? "bad" : old ? "warn" : "ok"), tile("Security", "warning", String(sec), "updates waiting", sec ? "bad" : ""),
+      tile("Restart needed", "restart", String(rb), "machines", rb ? "warn" : ""), tile("Oldest check", "schedules", oldest ? ago(oldest) : "-", "each machine's is below")));
+    const bad = ms.filter(m => !upBlock(m) && m.online && (m.patches ? m.patches.err : false)), looks = [
+      ...live.filter(m => m.online && pt(m).security).map(m => ["bad", m, `${pt(m).security} security update${pt(m).security > 1 ? "s" : ""} waiting`]),
+      ...bad.map(m => ["warn", m, "the last update check failed"]), ...live.filter(m => m.online && pt(m).reboot).map(m => ["warn", m, "needs a restart"])];
+    look.replaceChildren(...(looks.length ? [needsLook(looks.some(l => l[0] === "bad") ? "bad" : "warn", ...looks.map(([lv, m, t]) => h("div", { class: "lbl kbrow" }, h("span", { class: "pill " + lv }, lv === "bad" ? "security" : /restart/.test(t) ? "restart" : "check"), h("a", { href: `#machine/${m.id}/patching` }, m.name), h("span", { class: "mute" }, t))))] : []));
     const rs = rows(), sel = rs.filter(tickable);
     const all = h("input", { type: "checkbox", "aria-label": "Select all", checked: sel.length > 0 && sel.every(m => upSel.has(m.id)), onchange: e => { sel.forEach(m => e.target.checked ? upSel.add(m.id) : upSel.delete(m.id)); draw(); } });
     const chip = (k, l) => h("button", { class: upFilter[k] ? "on" : "", onclick: () => { upFilter[k] = !upFilter[k]; draw(); } }, l);
@@ -59,10 +63,10 @@ async function showUpdates() {
     table.replaceChildren(h("div", {}, h("div", { class: "rng" }, h("label", { class: "upall" }, all, " Select all"), chip("sec", "Security only"), chip("reboot", "Needs restart"), os("all", "All"), os("linux", "Linux"), os("win", "Windows")),
       sortBar("up", SORT_COLS, draw),
       h("table", { class: "uptbl" }, h("tr", {}, h("th", {}), ...SORT_COLS.map((t, i) => sortTh("up", t, i, draw)), h("th", {})),
-        ...sortRows("up", rs, SORT_GET).map(m => {
+        ...sortRows("up", sorted(rs), SORT_GET).map(m => {
           const p = pt(m), why = upBlock(m), dim = why || !m.online ? "opacity:.55" : "";
           return h("tr", { style: dim }, h("td", { class: "upck" }, h("input", { type: "checkbox", disabled: !tickable(m), "aria-label": "Select " + m.name, checked: upSel.has(m.id), onchange: e => { e.target.checked ? upSel.add(m.id) : upSel.delete(m.id); drawBar(); } })),
-            h("td", { class: "upname" }, h("a", { href: `#machine/${m.id}/patching` }, m.name), why ? h("div", { class: "mute" }, why) : !m.online ? h("div", { class: "mute" }, "offline") : null, autoOf(m) ? h("div", { class: "mute" }, "auto: " + when(autoOf(m))) : null),
+            h("td", { class: "upname" }, sdot(why || !m.online ? "" : !p ? "warn" : p.security ? "bad" : p.pending ? "warn" : "ok", why ? "patching off" : !m.online ? "offline" : !p ? "no check yet" : p.security ? "security updates waiting" : p.pending ? "updates waiting" : "up to date"), " ", h("a", { href: `#machine/${m.id}/patching` }, m.name), why ? h("div", { class: "mute" }, why) : !m.online ? h("div", { class: "mute" }, "offline") : null, autoOf(m) ? h("div", { class: "mute" }, "auto: " + when(autoOf(m))) : null),
             h("td", { "data-l": "Waiting" }, p ? String(p.pending) : "-"), h("td", { "data-l": "Security" }, p ? (p.security ? h("span", { class: "pill bad" }, String(p.security)) : "0") : "-"),
             h("td", { class: "mute upchk" }, p ? "checked " + ago(m.patches.updated) + " ago" : m.patches ? "check failed" : "not checked yet"),
             h("td", { class: "upflag" }, p && p.reboot && !why ? h("span", { class: "pill warn" }, "restart needed") : null));
@@ -153,6 +157,6 @@ async function showUpdates() {
     }
     dlg.onclose = () => dlg.remove(); render(); document.body.append(dlg); dlg.showModal();
   }
-  app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Updates"), h("span", {}, h("button", { onclick: load }, "Refresh"), " ", h("button", { onclick: () => settings() }, "Settings"))), band, strip, table, err, out, bar);
+  app.replaceChildren(pageHead("update", "Updates", h("button", { class: "lbl", onclick: load }, ic("restart", 16), "Refresh"), h("button", { class: "lbl", onclick: () => settings() }, ic("settings", 16), "Settings")), look, strip, band, table, err, out, bar);
   load();
 }

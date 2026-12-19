@@ -13,7 +13,7 @@ const KB_INFO = ["What it is", "Where it runs (host, IP, how to reach it)", "Con
 
 // One list: search box, entries (open to read), Edit / Mark reviewed / Delete, and a form to add. machine = "" for the global page.
 async function kbList(body, machine, machines) {
-  const cat = h("select", { "aria-label": "Category" }), q = h("input", { type: "search", placeholder: "Search title, tags and text", "aria-label": "Search", style: "margin:0" }), box = h("div"), form = h("div");
+  const cat = h("select", { "aria-label": "Category" }), q = h("input", { type: "search", placeholder: "Search title, tags and text", "aria-label": "Search", style: "margin:0" }), box = h("div"), form = h("div"), top = h("div");
   let all;
   const name = id => (machines.find(m => m.id === id) || {}).name || id;
   const cats = () => [...new Set([...KB_CATS, ...all.map(e => e.category)])];
@@ -22,15 +22,23 @@ async function kbList(body, machine, machines) {
     cat.replaceChildren(h("option", { value: "" }, "All categories"), ...cats().map(c => h("option", { value: c }, c)));
     cat.value = keep;
     const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
-    const hit = all.filter(e => (!cat.value || e.category === cat.value) && words.every(w => (e.title + " " + e.tags + " " + e.body).toLowerCase().includes(w)));
-    box.replaceChildren(...hit.map(e => h("details", { class: "card", style: "margin-bottom:8px" },
-      h("summary", {}, h("strong", {}, e.title), " ", h("span", { class: "pill" }, e.category), " ", kbStale(e) ? h("span", { class: "pill bad" }, "stale") : null, " ", e.machine ? h("span", { class: "pill" }, name(e.machine)) : null,
-        e.tags ? h("span", { class: "mute" }, " " + e.tags) : null),
+    const ord = c => { const i = KB_CATS.indexOf(c); return i < 0 ? 99 : i; }; // fixed order: category list, then title, so a reload never reshuffles
+    const hit = all.filter(e => (!cat.value || e.category === cat.value) && words.every(w => (e.title + " " + e.tags + " " + e.body).toLowerCase().includes(w)))
+      .sort((x, y) => ord(x.category) - ord(y.category) || x.category.localeCompare(y.category) || x.title.localeCompare(y.title));
+    const stale = all.filter(kbStale).sort((x, y) => x.reviewed - y.reviewed);
+    const entry = e => h("details", { class: "card", style: "margin-bottom:8px" },
+      h("summary", { class: "lbl kbsum" }, sdot(kbStale(e) ? "bad" : "ok", kbStale(e) ? "Not reviewed for over a year" : "Reviewed within a year"), h("strong", {}, e.title), kbStale(e) ? h("span", { class: "pill bad" }, "stale") : null,
+        e.machine ? h("span", { class: "pill" }, name(e.machine)) : null, e.tags ? h("span", { class: "mute" }, e.tags) : null),
       h("pre", { style: "white-space:pre-wrap" }, e.body || "(empty)"),
       h("div", { class: "mute" }, `Reviewed ${when(e.reviewed)} · by ${e.author}`),
-      h("div", { class: "row" }, h("button", { onclick: () => edit(e) }, "Edit"),
-        h("button", { onclick: async () => { await api(`api/kb/${e.id}/reviewed`, {}); load(); } }, "Mark reviewed"),
-        h("button", { class: "link", onclick: async () => { if (confirm(`Delete "${e.title}"?`)) { await api(`api/kb/${e.id}/delete`, {}); load(); } } }, "Delete")))),
+      h("div", { class: "row kbbtn" }, h("button", { onclick: () => edit(e) }, "Edit"), reviewBtn(e),
+        h("button", { class: "link lbl", onclick: async () => { if (confirm(`Delete "${e.title}"?`)) { await api(`api/kb/${e.id}/delete`, {}); load(); } } }, ic("tool-delete", 14), "Delete")));
+    const reviewBtn = e => h("button", { class: "lbl", onclick: async () => { await api(`api/kb/${e.id}/reviewed`, {}); load(); } }, ic("schedules", 14), "Mark reviewed");
+    const cats2 = [...new Set(hit.map(e => e.category))];
+    top.replaceChildren(...(machine ? [] : [h("div", { class: "stiles", style: "margin:0 0 12px" }, tile("Notes", "inventory", String(all.length), `${new Set(all.map(e => e.category)).size} categories`), tile("Linked to a machine", "machines", String(all.filter(e => e.machine).length)),
+        tile("Stale", "schedules", String(stale.length), stale.length ? "not reviewed for a year" : "all reviewed", stale.length ? "bad" : ""))]),
+      ...(stale.length ? [needsLook("warn", ...stale.map(e => h("div", { class: "lbl kbrow" }, h("span", { class: "pill bad" }, "stale"), h("span", { class: "mname" }, e.title), h("span", { class: "mute" }, "reviewed " + when(e.reviewed)), reviewBtn(e))))] : []));
+    box.replaceChildren(...cats2.flatMap(c => [h("h3", { class: "ghead" }, c, h("span", { class: "mute" }, " " + hit.filter(e => e.category === c).length)), ...hit.filter(e => e.category === c).map(entry)]),
       hit.length ? "" : h("p", { class: "mute" }, all.length ? "Nothing matches." : "No notes yet."));
   };
   function edit(e, isNew) {
@@ -57,14 +65,14 @@ async function kbList(body, machine, machines) {
     form.replaceChildren(); paint();
   }
   q.oninput = () => all && paint();
-  body.replaceChildren(h("div", { class: "row", style: "margin-bottom:8px" }, q, cat, h("button", { onclick: () => edit(null) }, "New note"), h("button", { onclick: () => edit({ title: "Info: ", tags: "inventory", category: "VM", body: KB_INFO, machine, reviewed: 0 }, true) }, "New VM / App info")), form, box);
+  body.replaceChildren(h("div", { class: "row kbtools", style: "margin-bottom:8px" }, q, cat, h("button", { class: "lbl", onclick: () => edit(null) }, ic("tool-duplicate", 16), "New note"), h("button", { class: "lbl", onclick: () => edit({ title: "Info: ", tags: "inventory", category: "VM", body: KB_INFO, machine, reviewed: 0 }, true) }, ic("applications", 16), "New VM / App info")), form, top, box);
   await load();
 }
 
 async function showKB() {
   setNav("kb"); clearInterval(timer);
   const body = h("div");
-  app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Knowledge")), body);
+  app.replaceChildren(pageHead("inventory", "Knowledge"), body);
   let ms = []; try { ms = await getMachines(); } catch {}
   kbList(body, "", ms);
 }

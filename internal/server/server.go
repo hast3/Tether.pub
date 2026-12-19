@@ -207,6 +207,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/network/{id}/data", s.authed(s.handleNetworkData))
 	mux.HandleFunc("POST /api/network/{id}/allow-actions", s.authed(s.handleNetworkAllow))
 	mux.HandleFunc("POST /api/network/{id}/action", s.authed(s.handleNetworkAction))
+	mux.HandleFunc("GET /api/backups/proxmox", s.authed(s.handleBackupsProxmox))
 	mux.HandleFunc("GET /api/vm-map", s.authed(s.handleVMMap))
 	mux.HandleFunc("POST /api/hypervisors/{id}/vm-info", s.authed(s.handleVMInfo))
 	mux.HandleFunc("POST /api/hypervisors/{id}/vm-action", s.authed(s.handleVMAction))

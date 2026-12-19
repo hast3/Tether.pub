@@ -84,3 +84,6 @@ Hyper-V has no read-only role, so the account is a Windows user that can run the
 
 ## Adding another platform
 One file in `internal/hv/` that implements `List(ctx)` and one line in `New`. The page, storage and tests need no change beyond a row in `HV_TYPES` in `web/hv.js` and the type list in `hv.go`.
+
+## Backups (Proxmox)
+The same API token also feeds the Backups page: newest backup per VM from the backup storages, last backup run from task history. Read-only; needs PVEAuditor on path `/` (see [proxmox-backup-spec.md](proxmox-backup-spec.md)). If the token cannot see backup runs the page says it cannot tell instead of showing green.

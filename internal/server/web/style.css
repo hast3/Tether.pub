@@ -336,3 +336,16 @@ button.tb.primary .mi{background:#fff}
   .vmtbl td[data-l]::before{content:attr(data-l) ": ";color:var(--mute)}
   .hbtns{width:100%;justify-content:space-between}.hrefresh{min-height:44px}.hmore{min-height:44px;display:inline-flex;align-items:center}
 }
+
+/* Knowledge, Updates, Scripts, Alerts pages */
+.vdot.bad{background:var(--bad)}.vdot.warn{background:var(--warn)}
+.stt.bad{border-top:3px solid var(--bad)}.stt.warn{border-top:3px solid var(--warn)}.stt.ok{border-top:3px solid var(--ok)}
+.kbsum{display:flex;flex-wrap:wrap;cursor:pointer}.kbsum strong{overflow-wrap:anywhere}.kbsum .vdot{margin-right:0}
+.kbrow,.arow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0}.kbrow .mname,.arow .amsg{flex:1 1 12em;min-width:0;overflow-wrap:anywhere}
+.arow{border-bottom:1px solid var(--line);padding:8px 0}.arow:last-child{border-bottom:0}.arow .row{margin:0}
+.ospill{display:inline-flex;align-items:center;gap:4px}.ospill.off{opacity:.45}
+@media(max-width:700px){
+  .kbtools>*{flex:1 1 100%}.kbtools button,.kbbtn button,.kbrow button,.arow button,.scbtn button,.bar-row button{min-height:44px}
+  .kbbtn button,.kbtools button{flex:1 1 40%}.bar-row{gap:8px;flex-wrap:wrap}
+}
+.kbtools select{width:auto}.kbtools input{flex:1 1 14em;max-width:26em}

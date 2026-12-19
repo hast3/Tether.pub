@@ -251,10 +251,10 @@ const TABS = [
   } },
   { id: "history", label: "History", icon: "history", about: "Uptime and CPU, memory and disk charts for up to 30 days.", render: historyTab },
   { id: "inventory", label: "Inventory", icon: "inventory", about: "Operating system, processor, memory, IP address and disks.", render: inventoryTab },
-  { id: "commands", label: "Commands", icon: "terminal", about: "Run a command on this machine (asks first, is logged) and see recent runs.", render: commandsTab },
+  { id: "commands", label: "Commands", icon: "commands", about: "Run a command on this machine (asks first, is logged) and see recent runs.", render: commandsTab },
   { id: "scripts", label: "Scripts", icon: "terminal", about: "Run a saved script on this machine (asks first, is logged).", render: scriptsTab },
-  { id: "kb", label: "Knowledge", icon: "history", about: "How-to notes for this machine: search, add, mark reviewed.", render: kbTab },
-  { id: "alerts", label: "Alerts", icon: "bell", about: "Rules for offline, full disk and old backups, and the messages sent.", live: true, render: alertsTab },
+  { id: "kb", label: "Knowledge", icon: "inventory", about: "How-to notes for this machine: search, add, mark reviewed.", render: kbTab },
+  { id: "alerts", label: "Alerts", icon: "alerts", about: "Rules for offline, full disk and old backups, and the messages sent.", live: true, render: alertsTab },
   { id: "patching", label: "Patching", icon: "inventory", about: "Updates waiting on this machine (security ones marked), install them, see if a restart is needed.", render: patchingTab },
   { id: "backups", label: "Backups", icon: "backup", about: "Watch a backup folder and get told when its newest file gets old.", render: backupsTab },
 ];

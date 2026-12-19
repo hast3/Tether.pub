@@ -42,7 +42,7 @@ async function showAutomations() {
       const doc = structuredClone(f.doc), post = confirm => api("api/flows", { name: name.slice(0, 60), doc, enabled: false, version: 0, confirm });
       try { try { await post(false); } catch (e) { if (!/risky/.test(e.message) || !confirm("RISKY: this flow runs a script that can stop services, delete files or restart machines. Copy it anyway (the copy starts turned off)?")) throw e; await post(true); } load(); } catch (e) { err.textContent = e.message; }
     };
-    body.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Automations"), h("button", { class: "primary", onclick: () => openFlow(body, null, showAutomations) }, "New flow")), err,
+    body.replaceChildren(pageHead("automations", "Automations", h("button", { class: "primary", onclick: () => openFlow(body, null, showAutomations) }, "New flow")), err,
       ...fl.map(f => h("div", { class: "card", style: "margin-bottom:12px" },
         h("div", { class: "row", style: "justify-content:space-between" },
           h("span", {}, h("strong", {}, f.name), " ", h("span", { class: "pill " + (f.enabled ? "ok" : "") }, f.enabled ? "on" : "off"),

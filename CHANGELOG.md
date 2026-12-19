@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.2.15
+- Backups page reads Proxmox backups (read-only API token, nothing written): newest backup per VM and container from the backup storages (a Proxmox Backup Server added as a storage is included), last backup run from task history, 7-day dots, Needs a look box, and a plain "cannot tell" warning when the token cannot see backup runs. Four status icons (OK, stale, failed, none) on the status pills. Other free backup sources are assessed in docs/backup-sources.md.
+
+## 0.2.14
+- New Backups page: Veeam status per machine (Needs a look first, status dots, repositories) and Proxmox backups card, with setup steps for each source shown on the page. Proxmox backup reading is not built yet and says so.
+
+## 0.2.13
+- Knowledge, Updates, Scripts and Alerts now match Hosts and Network: icon on each heading, header tiles, a "Needs a look" box (stale notes, security updates, empty scripts, firing alerts), status dots, a fixed order (notes by category, machines and scripts by name, alerts oldest first) and phone-sized buttons. The nine new icons are in use: Back, Open, Commands and Alerts tabs, Automations heading, schedule clock, New VM / App info.
+
 ## 0.2.12
 - Hosts page redesigned like Storage and Network: one card per connection with its own icon per type (ESXi, Proxmox, Hyper-V, SNMP) and a status dot, a Needs a look box, tiles for hosts, VMs and CPU, and a tile per host with CPU and RAM bars. Refresh stays; VM actions on/off and Remove moved into a ... menu. It refreshes itself every 30 s without redrawing (bars slide, changed numbers flash once), the age ticks, and the card order stays put. VM list rows are cards on a phone.
 

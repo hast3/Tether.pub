@@ -25,6 +25,8 @@ const HEAD_ANIM = {
   // virtual machines fill up a host
   hypervisors: `<rect class="fc" x="5" y="6" width="38" height="36" rx="3"/>
     ${[[11, 12], [26, 12], [11, 26], [26, 26]].map(([x, y], i) => `<rect class="ac pop" x="${x}" y="${y}" width="11" height="10" rx="2" style="--d:${.2 + i * .3}s"/>`).join("")}`,
+  // a shield is drawn, a tick lands inside it
+  backups: `<path class="fc ac draw" pathLength="1" d="M24 5l16 6v10c0 10-7 17-16 21-9-4-16-11-16-21V11z" style="--t:.8s"/><path class="ok draw" pathLength="1" d="M16 24l6 6 11-12" style="--d:.9s;--t:.5s"/>`,
   // a book opens and its lines are written
   kb: `<rect class="fc" x="24" y="8" width="19" height="30" rx="2"/><g class="unfold"><rect class="fc" x="5" y="8" width="19" height="30" rx="2"/>
     <path class="mu draw" pathLength="1" d="M10 16h9M10 22h9M10 28h6" style="--d:.8s"/></g>
