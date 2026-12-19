@@ -1,5 +1,17 @@
 # Release notes
 
+## 0.2.12
+- Hosts page redesigned like Storage and Network: one card per connection with its own icon per type (ESXi, Proxmox, Hyper-V, SNMP) and a status dot, a Needs a look box, tiles for hosts, VMs and CPU, and a tile per host with CPU and RAM bars. Refresh stays; VM actions on/off and Remove moved into a ... menu. It refreshes itself every 30 s without redrawing (bars slide, changed numbers flash once), the age ticks, and the card order stays put. VM list rows are cards on a phone.
+
+## 0.2.11
+- Click a column heading to sort a table (Updates: Machine, Waiting, Security, Checked; Hypervisor VM lists). Click again to reverse; an arrow marks the active heading. The order is kept through refreshes and ticked boxes stay ticked. On a phone a "Sort:" row of buttons does the same. Default order is unchanged until you click.
+
+## 0.2.10
+- Network (UniFi): the page now matches the Synology page. A "Needs a look" box on top (device offline or warning, internet down, firmware waiting), a header with tiles (devices, internet, clients, firmware, PoE power), then sections in a fixed order: Internet, Gateways, Switches, Access points, other devices. Devices sit by name inside each section, so a refresh never reshuffles them. New icons for network, gateway, switch, access point, internet and clients; the Overview card for a network source uses the network icon instead of the server one. Full width on desktop, one column on a phone.
+
+## 0.2.9
+- Automations editor: copy, cut, paste and duplicate now include triggers. A flow can hold several triggers (for example a Schedule and a Manual button), so pasting no longer skips them.
+
 ## 0.2.8
 - Overview: card icons no longer blink while the page loads its hosts or refreshes (the icon is kept instead of redrawn).
 - Automations: the Telegram step is now "Notify" and can send to one channel, several, or all channels.

@@ -16,6 +16,7 @@ async function showUpdates() {
   const timeOf = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   const pt = m => m.patches && !m.patches.err ? m.patches : null;
   const rows = () => ms.filter(m => (!upFilter.sec || (pt(m) || {}).security) && (!upFilter.reboot || (pt(m) || {}).reboot) && (upFilter.os === "all" || (upFilter.os === "linux") === upLinux(m)));
+  const SORT_COLS = ["Machine", "Waiting", "Security", "Checked"], SORT_GET = [m => m.name.toLowerCase(), m => pt(m) ? pt(m).pending : -1, m => pt(m) ? pt(m).security || 0 : -1, m => m.patches ? m.patches.updated || 0 : 0];
   const tickable = m => !upBlock(m) && m.online && pt(m);
 
   async function load() {
@@ -56,8 +57,9 @@ async function showUpdates() {
     const chip = (k, l) => h("button", { class: upFilter[k] ? "on" : "", onclick: () => { upFilter[k] = !upFilter[k]; draw(); } }, l);
     const os = (v, l) => h("button", { class: upFilter.os === v ? "on" : "", onclick: () => { upFilter.os = v; draw(); } }, l);
     table.replaceChildren(h("div", {}, h("div", { class: "rng" }, h("label", { class: "upall" }, all, " Select all"), chip("sec", "Security only"), chip("reboot", "Needs restart"), os("all", "All"), os("linux", "Linux"), os("win", "Windows")),
-      h("table", { class: "uptbl" }, h("tr", {}, h("th", {}), ...["Machine", "Waiting", "Security", "Checked", ""].map(t => h("th", {}, t))),
-        ...rs.map(m => {
+      sortBar("up", SORT_COLS, draw),
+      h("table", { class: "uptbl" }, h("tr", {}, h("th", {}), ...SORT_COLS.map((t, i) => sortTh("up", t, i, draw)), h("th", {})),
+        ...sortRows("up", rs, SORT_GET).map(m => {
           const p = pt(m), why = upBlock(m), dim = why || !m.online ? "opacity:.55" : "";
           return h("tr", { style: dim }, h("td", { class: "upck" }, h("input", { type: "checkbox", disabled: !tickable(m), "aria-label": "Select " + m.name, checked: upSel.has(m.id), onchange: e => { e.target.checked ? upSel.add(m.id) : upSel.delete(m.id); drawBar(); } })),
             h("td", { class: "upname" }, h("a", { href: `#machine/${m.id}/patching` }, m.name), why ? h("div", { class: "mute" }, why) : !m.online ? h("div", { class: "mute" }, "offline") : null, autoOf(m) ? h("div", { class: "mute" }, "auto: " + when(autoOf(m))) : null),

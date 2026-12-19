@@ -232,9 +232,7 @@ async function openFlow(host, f, back) {
   }
   function pasteClip(clip, step) {
     if (!clip) return say("Nothing copied yet.", true);
-    const hasTrig = E.nodes.some(n => n.type.startsWith("trigger.")), isT = n => n.type.startsWith("trigger.") && hasTrig;
-    const src = clip.nodes.filter(n => !isT(n)), skipped = clip.nodes.length - src.length;
-    if (!src.length) return say("A flow has only one trigger, so there was nothing to paste.", true);
+    const src = clip.nodes;
     if (E.nodes.length + src.length > 60) return say("A flow can have at most 60 steps.", true);
     snap(); const used = new Set(), map = {}, off = 40 * step;
     for (const n of src) { map[n.id] = newId(used); used.add(map[n.id]); }
@@ -247,7 +245,7 @@ async function openFlow(host, f, back) {
     });
     E.nodes.push(...added); E.edges.push(...clip.edges.filter(e => map[e.from] && map[e.to]).map(e => ({ from: map[e.from], out: e.out, to: map[e.to] })));
     setSel(added.map(n => n.id)); drawCanvas(); drawSide();
-    say(`Pasted ${added.length} step(s)${skipped ? `; skipped ${skipped} trigger(s), a flow has only one` : ""}.`);
+    say(`Pasted ${added.length} step(s).`);
   }
   const paste = () => FCLIP ? pasteClip(FCLIP, ++FCLIP.n) : say("Nothing copied yet.", true);
   const dupSel = () => E.multi.size ? pasteClip(clipOf(), 1) : say("Choose some steps first.", true);

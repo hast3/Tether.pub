@@ -53,31 +53,94 @@ async function vmPanelFor(c, vm, panel, refresh) {
     msg));
 }
 
+const HV_ICON = { proxmox: "host-proxmox", esxi: "host-esxi", hyperv: "host-hyperv", snmp: "host-snmp" };
+const HV_RANK = { ok: 0, warn: 1, bad: 2 }, HV_WORD = { ok: "OK", warn: "Warning", bad: "Problem" };
+// Sets an element's text only when it changed, and flashes it once (never on the first fill), so a refresh with the same numbers is silent.
+function hvSet(el, text) {
+  if (el.textContent === text) return;
+  const first = !el.dataset.i; el.dataset.i = 1; el.textContent = text;
+  if (!first) { el.classList.remove("chg"); void el.offsetWidth; el.classList.add("chg"); }
+}
+// A meter that is built once and then only moves (the bar slides, the text changes in place).
+function hvBar(label, icon) {
+  const fill = h("i"), val = h("span", { class: "mute" });
+  return { el: h("div", { class: "meter" }, h("div", {}, h("span", { class: "lbl" }, ic(icon), label), val), h("div", { class: "bar" }, fill)),
+    set(pct, text) { fill.className = pct > 90 ? "bad" : pct > 75 ? "warn" : ""; fill.style.width = Math.max(0, Math.min(100, pct)) + "%"; hvSet(val, text); } };
+}
+// One tile per hypervisor host, keyed by name, updated in place.
+function hvHostTile(name) {
+  const pill = h("span", { class: "pill" }), detail = h("div", { class: "mute" }), cpu = hvBar("CPU", "cpu"), mem = hvBar("RAM", "memory");
+  const el = h("div", { class: "bay hosttile" }, h("div", {}, ic("server", 18), h("b", { class: "nwname" }, name), pill), detail, cpu.el, mem.el);
+  return { el, set(x) {
+    el.className = "bay hosttile " + x.health; pill.className = "pill " + x.health; hvSet(pill, x.health === "ok" ? "healthy" : x.health === "warn" ? "check" : "failing");
+    hvSet(detail, x.detail || "no problems reported");
+    cpu.set(x.cpuPct, hvPct(x.cpuPct)); mem.set(x.memTotalMB ? x.memUsedMB * 100 / x.memTotalMB : 0, x.memTotalMB ? `${hvGB(x.memUsedMB)} of ${hvGB(x.memTotalMB)}` : "-");
+  } };
+}
+
 async function showHypervisors() {
   setNav("hypervisors"); clearInterval(timer);
-  const list = h("div"), err = h("div", { class: "err" });
+  const list = h("div"), err = h("div", { class: "err" }), cards = [];
   async function load() {
     let cs; try { cs = await api("api/hypervisors"); } catch (e) { list.replaceChildren(errBox(e)); return; }
-    list.replaceChildren(...cs.map(card), ...(cs.length ? [] : [h("p", { class: "mute" }, "No connections yet. Add one below.")]));
+    cards.length = 0; cards.push(...cs.map(card));
+    list.replaceChildren(...(cs.length ? [h("p", { class: "mute" }, "Asking your hosts…")] : [h("p", { class: "mute" }, "No connections yet. Add one below.")]));
+    // The order is set once, here: needs-attention first, then by name. Refreshes update cards in place and never move them.
+    await Promise.race([Promise.all(cards.map(x => x.first)), new Promise(r => setTimeout(r, 10000))]);
+    if (list.isConnected && cards.length) list.replaceChildren(...[...cards].sort((a, b) => HV_RANK[b.level()] - HV_RANK[a.level()] || a.name.localeCompare(b.name)).map(x => x.el));
   }
   function card(c) {
-    const body = h("div", { class: "mute" }, "Asking…");
-    async function refresh() {
-      body.className = "mute"; body.textContent = "Asking…";
-      try {
-        const r = await api(`api/hypervisors/${c.id}/vms`);
-        body.className = "";
-        body.replaceChildren(
-          h("div", { class: "row", style: "gap:8px;flex-wrap:wrap;margin:6px 0" }, ...r.hosts.map(x => h("span", {}, h("strong", {}, x.name), " ", hvPill(x.health), x.detail ? " " + x.detail : "", ` · CPU ${hvPct(x.cpuPct)} · RAM ${hvGB(x.memUsedMB)} of ${hvGB(x.memTotalMB)}`))),
-          h("table", {}, h("tr", {}, ...["VM", "Power", "CPU", "RAM", "Host"].map(t => h("th", {}, t))),
-            ...r.vms.map(v => h("tr", {}, h("td", {}, v.name, ...(c.type === "esxi" ? [" ", vmBtnRow(c.ops ? { power: v.power, vm: v.name } : null, c.ops ? () => vmPanel(v.name) : opsLogin)] : [])), h("td", {}, h("span", { class: "pill " + (v.power === "on" ? "ok" : "") }, v.power)),
-              h("td", {}, v.power === "on" ? `${hvPct(v.cpuPct)} of ${v.cpus}` : `${v.cpus} vCPU`), h("td", {}, v.power === "on" && v.memUsedMB ? `${hvGB(v.memUsedMB)} of ${hvGB(v.memTotalMB)}` : hvGB(v.memTotalMB)), h("td", { class: "mute" }, v.host || "")))),
-          r.vms.length ? null : h("p", { class: "mute" }, "No VMs found (or this login cannot see any)."));
-      } catch (e) { body.className = "err"; body.textContent = e.message; }
+    const K = "hv" + c.id, cols = ["VM", "Power", "CPU", "RAM", "Host"], get = [v => v.name.toLowerCase(), v => v.power, v => v.power === "on" ? v.cpuPct || 0 : -1, v => v.memUsedMB || 0, v => v.host || ""];
+    let last = null, ts = 0, level = "ok", sig = "", alertSig = "", busy = false;
+    const tiles = new Map(), rows = new Map();
+    const dot = h("i", { class: "hdot ok" }), pill = h("span", { class: "pill" }), ageEl = h("span", { class: "mute hago" }), alerts = h("div"),
+      sum = h("div", { class: "stiles" }), hostBox = h("div", { class: "bays nwwide" }), vmBox = h("div"), msg = h("div", { class: "mute" }, "Asking…"), panel = h("div");
+    const tile = (label, icon) => { const v = h("b"), s = h("div", { class: "mute" }); return { el: h("div", { class: "stt" }, h("div", { class: "mute" }, ic(icon), label), v, s), v, s }; };
+    const tHosts = tile("Hosts", "server"), tVms = tile("VMs", "vm"), tCpu = tile("CPU", "cpu");
+    sum.append(tHosts.el, tVms.el, tCpu.el); sum.style.display = "none";
+    const status = (lvl, text) => { level = lvl; dot.className = "hdot " + lvl; pill.className = "pill " + lvl; hvSet(pill, text); };
+    const tick = () => { if (ts) ageEl.textContent = "updated " + ago(ts) + " ago"; };
+
+    function paint() { // draws the VM table; rebuilds rows only when the list, order or a power state changed, otherwise updates cells
+      const r = last, vms = sortRows(K, [...r.vms].sort((a, b) => a.name.localeCompare(b.name)), get), s = sortSt[K], nsig = JSON.stringify([vms.map(v => v.name + v.power), s, c.ops]);
+      if (nsig !== sig) {
+        sig = nsig; rows.clear();
+        const body = vms.map(v => {
+          const d = h("i", { class: "vdot " + (v.power === "on" ? "ok" : "off") }), pw = h("span", { class: "pill" }), cpu = h("td", { "data-l": "CPU" }), ram = h("td", { "data-l": "RAM" });
+          const tr = h("tr", {}, h("td", { class: "vmname" }, d, h("span", { class: "nwname" }, v.name), ...(c.type === "esxi" ? [vmBtnRow(c.ops ? { power: v.power, vm: v.name } : null, c.ops ? () => vmPanelFor(c, v.name, panel, refresh) : opsLogin)] : [])),
+            h("td", { "data-l": "Power" }, pw), cpu, ram, h("td", { class: "mute", "data-l": "Host" }, v.host || ""));
+          rows.set(v.name, { pw, cpu, ram }); return tr;
+        });
+        vmBox.replaceChildren(h("div", { class: "card" }, h("h2", { class: "lbl" }, ic("vm"), `Virtual machines`), sortBar(K, cols, paint),
+          h("div", { class: "scroll" }, h("table", { class: "vmtbl" }, h("tr", {}, ...cols.map((t, i) => sortTh(K, t, i, paint))), ...body)),
+          vms.length ? null : h("p", { class: "mute" }, "No VMs found (or this login cannot see any).")));
+      }
+      for (const v of r.vms) { const x = rows.get(v.name); if (!x) continue;
+        x.pw.className = "pill " + (v.power === "on" ? "ok" : ""); hvSet(x.pw, v.power);
+        hvSet(x.cpu, v.power === "on" ? `${hvPct(v.cpuPct)} of ${v.cpus}` : `${v.cpus} vCPU`); hvSet(x.ram, v.power === "on" && v.memUsedMB ? `${hvGB(v.memUsedMB)} of ${hvGB(v.memTotalMB)}` : hvGB(v.memTotalMB)); }
     }
-    // VM actions (ESXi with a saved tether-ops login). Every button needs the VM's name typed first.
-    const panel = h("div");
-    const vmPanel = vm => vmPanelFor(c, vm, panel, refresh);
+    function apply(r) {
+      last = r; ts = Date.now() / 1000; sum.style.display = ""; el.classList.remove("stale");
+      const names = new Set(r.hosts.map(x => x.name)), issues = [];
+      for (const [n, t] of tiles) if (!names.has(n)) { t.el.remove(); tiles.delete(n); }
+      for (const x of r.hosts) { let t = tiles.get(x.name); if (!t) { t = hvHostTile(x.name); tiles.set(x.name, t); } t.set(x); if (!t.el.parentNode) hostBox.append(t.el); if (x.health !== "ok") issues.push([x.health, `${x.name}: ${x.detail || x.health}`]); }
+      const lvl = issues.some(i => i[0] === "bad") ? "bad" : issues.length ? "warn" : "ok", on = r.vms.filter(v => v.power === "on").length;
+      status(lvl, HV_WORD[lvl]);
+      hvSet(tHosts.v, String(r.hosts.length)); hvSet(tHosts.s, r.hosts.every(x => x.health === "ok") ? "all healthy" : r.hosts.filter(x => x.health !== "ok").length + " need a look");
+      hvSet(tVms.v, c.type === "snmp" && !r.vms.length ? "-" : `${on} of ${r.vms.length}`); hvSet(tVms.s, c.type === "snmp" && !r.vms.length ? "no VMs on this kind of host" : "running");
+      const cpus = r.hosts.filter(x => x.cpuPct >= 0); hvSet(tCpu.v, cpus.length ? hvPct(cpus.reduce((t, x) => t + x.cpuPct, 0) / cpus.length) : "-"); hvSet(tCpu.s, cpus.length > 1 ? "average of hosts" : "");
+      const asig = JSON.stringify(issues);
+      if (asig !== alertSig) { alertSig = asig; alerts.replaceChildren(...(issues.length ? [h("div", { class: "card", style: "margin-bottom:12px;border-color:var(--" + lvl + ")" }, h("h2", { class: "lbl" }, ic("warning"), "Needs a look"), ...issues.map(i => h("div", {}, h("span", { class: "pill " + i[0] }, i[0]), " " + i[1])))] : [])); }
+      msg.hidden = true; tick();
+      if (c.type === "snmp" && !r.vms.length) vmBox.replaceChildren(); else paint();
+    }
+    // Quiet refreshes (every 30 s) keep what is on screen; only the first ask shows "Asking…".
+    async function refresh() {
+      if (busy) return; busy = true;
+      try { apply(await api(`api/hypervisors/${c.id}/vms`)); }
+      catch (e) { status("bad", "Unreachable"); if (last) { el.classList.add("stale"); hvSet(ageEl, "last answer " + ago(ts) + " ago: " + e.message); } else { msg.hidden = false; msg.className = "err"; msg.textContent = e.message; } }
+      finally { busy = false; }
+    }
     async function opsLogin() {
       if (c.ops) { if (confirm(`Remove the VM actions login? Tether becomes read-only for "${c.name}".`)) { await api(`api/hypervisors/${c.id}/ops-login`, { clear: true }); load(); } return; }
       // Enable: reuse this connection's own login (no retyping); Cancel offers a separate login.
@@ -88,11 +151,18 @@ async function showHypervisors() {
         await api(`api/hypervisors/${c.id}/ops-login`, { username: u, secret: pw }); load();
       } catch (e) { alert(e.message); }
     }
-    refresh();
-    return h("div", { class: "card", style: "margin-bottom:12px" }, h("div", { class: "bar-row" },
-      h("span", {}, h("strong", {}, c.name), " ", h("span", { class: "pill" }, HV_TYPES[c.type].label), " ", h("span", { class: "mute" }, c.host)),
-      h("span", {}, h("button", { onclick: refresh }, "Refresh"), " ", ...(c.type === "esxi" ? [h("button", { class: "link", onclick: opsLogin }, c.ops ? "VM actions: ON (click to turn off)" : "VM actions: OFF (click to enable)"), " "] : []), h("button", { class: "link", onclick: async () => { if (confirm(`Remove "${c.name}"? Its saved login is deleted too. Nothing on the hypervisor changes.`)) { await api(`api/hypervisors/${c.id}/delete`, {}); load(); } } }, "Remove"))), body, panel);
+    const menu = h("details", { class: "hmenu" }, h("summary", { class: "hmore", title: "More", "aria-label": "More actions" }, "⋯"), h("div", { class: "hpop", onclick: () => { menu.open = false; } },
+      ...(c.type === "esxi" ? [h("button", { onclick: opsLogin }, c.ops ? "VM actions: ON (turn off)" : "VM actions: OFF (turn on)")] : []),
+      h("button", { class: "danger", onclick: async () => { if (confirm(`Remove "${c.name}"? Its saved login is deleted too. Nothing on the hypervisor changes.`)) { await api(`api/hypervisors/${c.id}/delete`, {}); load(); } } }, "Remove")));
+    const ico = h("span", { class: "hico" }, ic(HV_ICON[c.type] || "server", 28), dot);
+    const el = h("div", { class: "hostcard" }, alerts, h("div", { class: "card", style: "margin-bottom:12px" }, h("div", { class: "hhead" },
+      h("div", { class: "hid" }, ico, h("div", { style: "min-width:0" }, h("h2", { class: "lbl", style: "margin:0" }, c.name, " ", pill), h("div", { class: "mute nwname" }, HV_TYPES[c.type].label + " · " + c.host))),
+      h("div", { class: "hbtns" }, ageEl, h("button", { class: "hrefresh", title: "Ask this host again now", onclick: refresh }, ic("restart", 16), " Refresh"), menu)), sum, msg, hostBox), vmBox, panel);
+    const first = refresh();
+    return { el, first, name: c.name, level: () => level, refresh, tick };
   }
+  // One page timer: ages tick every second, every host is asked quietly again every 30 s. Leaving the page clears it (setNav).
+  let n = 0; timer = setInterval(() => { n++; for (const x of cards) { x.tick(); if (n % 30 === 0) x.refresh(); } }, 1000);
   const type = h("select", {}, ...Object.entries(HV_TYPES).map(([k, t]) => h("option", { value: k }, t.label)));
   const name = h("input", { placeholder: "A name you will recognise", maxlength: "60" }), host = h("input", {}), user = h("input", { autocomplete: "off" }),
     secret = h("input", { type: "password", autocomplete: "new-password" }), insecure = h("input", { type: "checkbox" }), hint = h("p", { class: "mute" });

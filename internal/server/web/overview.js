@@ -163,7 +163,7 @@ async function showOverview() {
   // draw() rebuilds every card; moving the same <img> into the new card (instead of making a new one) keeps the icons from blinking.
   const icons = new Map();
   function icon(n) {
-    const i = n.kind === "machine" ? kindIcon(n.m, 16) : ic(n.kind === "host" ? "server" : n.kind === "storage" ? "nas" : n.kind === "network" ? "server" : "vm", 16), key = i.src + "|" + i.title, old = icons.get(n.id);
+    const i = n.kind === "machine" ? kindIcon(n.m, 16) : ic(n.kind === "host" ? "server" : n.kind === "storage" ? "nas" : n.kind === "network" ? "network" : "vm", 16), key = i.src + "|" + i.title, old = icons.get(n.id);
     if (old && old.key === key) return old.el;
     icons.set(n.id, { key, el: i }); return i;
   }

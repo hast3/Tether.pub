@@ -34,6 +34,18 @@ async function api(path, body) {
   return r.json();
 }
 const getMachines = () => api("api/machines");
+// Click-to-sort for tables. State is per table key and lives until reload, so auto refreshes keep the order.
+// Untouched = original order. get[i](row) returns a number (sorted numerically) or text; ties keep the original order.
+const sortSt = {};
+function sortClick(key, i, redraw) { const s = sortSt[key]; sortSt[key] = s && s.i === i ? { i, d: -s.d } : { i, d: 1 }; redraw(); }
+const sortArrow = (key, i) => { const s = sortSt[key]; return s && s.i === i ? (s.d > 0 ? " ▲" : " ▼") : ""; };
+const sortTh = (key, label, i, redraw) => h("th", { class: "sortth", "aria-sort": sortArrow(key, i) ? (sortSt[key].d > 0 ? "ascending" : "descending") : "none", onclick: () => sortClick(key, i, redraw) }, label + sortArrow(key, i));
+function sortRows(key, rows, get) {
+  const s = sortSt[key]; if (!s) return rows;
+  return [...rows].sort((a, b) => { const x = get[s.i](a), y = get[s.i](b); return s.d * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })); });
+}
+// Phone cards hide the heading row, so this strip of buttons (phone only) does the same job.
+const sortBar = (key, labels, redraw) => h("div", { class: "sortbar" }, "Sort: ", ...labels.map((l, i) => h("button", { class: sortArrow(key, i) ? "on" : "", onclick: () => sortClick(key, i, redraw) }, l + sortArrow(key, i))));
 const gb = n => (n / 1073741824).toFixed(1) + " GB";
 const when = ts => new Date(ts * 1000).toLocaleString();
 function uptime(s) { const d = Math.floor(s / 86400), hr = Math.floor(s % 86400 / 3600); return d ? `${d}d ${hr}h` : `${hr}h ${Math.floor(s % 3600 / 60)}m`; }

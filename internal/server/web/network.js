@@ -19,6 +19,43 @@ function nwSummary(r) {
 const nwOverall = r => r.devices.some(d => d.health === "bad") || r.wan.some(w => !w.up) ? "bad" : r.devices.some(d => d.health === "warn") ? "warn" : "ok";
 if (typeof module !== "undefined") module.exports = { nwSummary, nwOverall };
 
+const nwPill = (hl, text) => h("span", { class: "pill " + hl }, text || hl);
+const NW_KINDS = [["gateway", "Gateways", "net-gateway"], ["switch", "Switches", "net-switch"], ["ap", "Access points", "net-ap"]];
+const NW_ICON = { gateway: "net-gateway", switch: "net-switch", ap: "net-ap" };
+
+// One answer from the server into pieces: level, the "Needs a look" box, header tiles and the sections. Fixed order (gateway, switch, AP, other; by name inside), so a refresh never reshuffles; problems show in the box and on the tile's top border.
+function nwRender(r) {
+  const ds = r.devices.slice().sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)), issues = [];
+  for (const w of r.wan) if (!w.up) issues.push(["bad", `Internet ${w.name} is down${w.detail ? ": " + w.detail : ""}`]);
+  for (const d of ds) {
+    if (d.state !== "online" || (d.health !== "ok" && (d.detail || !d.fwWait))) issues.push([d.health === "ok" ? "warn" : d.health, d.state === "online" ? `${d.name} needs a look${d.detail ? ": " + d.detail : ""}` : `${d.name} is ${nwWord[d.state] || d.state}${d.detail ? ": " + d.detail : ""}`]);
+    if (d.fwWait) issues.push(["warn", `${d.name} has a firmware update waiting`]);
+  }
+  const level = nwOverall(r) === "ok" && issues.length ? "warn" : nwOverall(r);
+  const card = (title, icon, ...kids) => h("div", { class: "card" }, h("h2", { class: "lbl" }, ic(icon), title), ...kids);
+  const tile = (label, icon, val, sub) => h("div", { class: "stt" }, h("div", { class: "mute" }, ic(icon), label), h("b", {}, val), sub ? h("div", { class: "mute" }, sub) : null);
+  const on = ds.filter(d => d.state === "online").length, fw = ds.filter(d => d.fwWait).length, poeU = ds.reduce((t, d) => t + d.poeUsed, 0), poeM = ds.reduce((t, d) => t + d.poeMax, 0);
+  const tiles = [tile("Devices", "network", String(ds.length), `${on} online`), tile("Internet", "net-wan", r.wan.length ? (r.wan.every(w => w.up) ? "Up" : "DOWN") : "-", r.wan.length ? "" : r.wanNote || "not available")];
+  if (r.clients >= 0) tiles.push(tile("Clients", "net-clients", String(r.clients)));
+  tiles.push(tile("Firmware", "update", fw ? `${fw} waiting` : "Up to date", fw ? nwPill("warn", "update waiting") : nwPill("ok", "all current")));
+  if (poeM) tiles.push(tile("PoE power", "ups", `${Math.round(poeU)} W`, `of ${Math.round(poeM)} W`));
+  const devTile = d => h("div", { class: "bay nwdev " + d.health, title: d.detail || "" },
+    h("div", {}, ic(NW_ICON[d.kind] || "network", 18), h("b", { class: "nwname" }, d.name), nwPill(d.health, d.state === "online" ? (d.health === "ok" ? "online" : d.health) : nwWord[d.state] || d.state)),
+    h("div", { class: "mute" }, [d.model, d.ip].filter(Boolean).join(" · ")),
+    h("div", { class: "mute" }, [d.firmware ? "fw " + d.firmware : "", d.uptime ? "up " + uptime(d.uptime) : "", d.poeMax ? `PoE ${Math.round(d.poeUsed)}/${Math.round(d.poeMax)} W` : ""].filter(Boolean).join(" · ")),
+    d.fwWait ? h("div", {}, nwPill("warn", "update waiting")) : null, d.detail && d.state === "online" ? h("div", { class: "mute" }, d.detail) : null);
+  const cards = [];
+  if (r.wan.length) cards.push(card("Internet", "net-wan", h("div", { class: "bays nwwide" }, ...r.wan.map(w => h("div", { class: "bay " + (w.up ? "ok" : "bad") },
+    h("div", {}, ic("net-wan", 18), h("b", {}, w.name), nwPill(w.up ? "ok" : "bad", w.up ? "up" : "down")), h("div", { class: "mute" }, [w.ip, w.latencyMs ? w.latencyMs + " ms" : ""].filter(Boolean).join(" · ") || "no details"), w.detail ? h("div", { class: "mute" }, w.detail) : null)))));
+  const known = new Set(NW_KINDS.map(k => k[0]));
+  for (const [kind, title, icon] of [...NW_KINDS, ["", "Other devices", "network"]]) {
+    const l = ds.filter(d => kind ? d.kind === kind : !known.has(d.kind));
+    if (l.length) cards.push(card(`${title} (${l.filter(d => d.state === "online").length} of ${l.length} online)`, icon, h("div", { class: "bays nwwide" }, ...l.map(devTile))));
+  }
+  const alerts = issues.length ? h("div", { class: "card", style: "margin-bottom:12px;border-color:var(--" + level + ")" }, h("h2", { class: "lbl" }, ic("warning"), "Needs a look"), ...issues.map(i => h("div", {}, nwPill(i[0]), " " + i[1]))) : null;
+  return { level, alerts, tiles: h("div", { class: "stiles" }, ...tiles), body: cards.length ? h("div", { class: "stack" }, ...cards) : h("p", { class: "mute" }, "No devices reported.") };
+}
+
 async function showNetwork() {
   setNav("network"); clearInterval(timer);
   const list = h("div"), err = h("div", { class: "err" });
@@ -27,33 +64,27 @@ async function showNetwork() {
     list.replaceChildren(...cs.map(card), ...(cs.length ? [] : [h("p", { class: "mute" }, "No network connected yet. Add one below.")]));
   }
   function card(c) {
-    const body = h("div", { class: "mute" }, "Asking…");
+    const body = h("div", { class: "mute" }, "Asking…"), pill = h("span", { class: "pill" }), alerts = h("div"), tiles = h("div");
     async function refresh() {
       body.className = "mute"; body.textContent = "Asking…";
       try {
-        const r = await api(`api/network/${c.id}/data`), rank = { bad: 0, warn: 1, ok: 2 };
-        const ds = r.devices.slice().sort((a, b) => rank[a.health] - rank[b.health] || a.name.localeCompare(b.name));
-        body.className = "";
-        body.replaceChildren(h("p", {}, nwSummary(r)),
-          r.wan.length ? h("table", {}, h("tr", {}, ...["Internet", "State", "Address", "Delay"].map(t => h("th", {}, t))),
-            ...r.wan.map(w => h("tr", {}, h("td", {}, w.name), h("td", {}, hvPill(w.up ? "ok" : "bad"), w.detail ? " " + w.detail : ""), h("td", {}, w.ip || "-"), h("td", {}, w.latencyMs ? w.latencyMs + " ms" : "-")))) : h("p", { class: "mute" }, r.wanNote || ""),
-          ds.length ? h("table", {}, h("tr", {}, ...["Device", "State", "Type", "Firmware", "Up for", "PoE"].map(t => h("th", {}, t))),
-            ...ds.map(d => h("tr", {}, h("td", {}, d.name, h("div", { class: "mute" }, d.ip || "")), h("td", {}, hvPill(d.health), " ", nwWord[d.state] || d.state, d.detail && d.state === "online" ? " · " + d.detail : ""),
-              h("td", {}, d.kind + (d.model ? " · " + d.model : "")), h("td", {}, d.firmware || "-", d.fwWait ? " (update waiting)" : ""), h("td", {}, d.uptime ? uptime(d.uptime) : "-"),
-              h("td", {}, d.poeMax ? `${Math.round(d.poeUsed)} of ${Math.round(d.poeMax)} W` : "-")))) : h("p", { class: "mute" }, "No devices reported."));
-      } catch (e) { body.className = "err"; body.textContent = e.message; }
+        const x = nwRender(await api(`api/network/${c.id}/data`));
+        body.className = ""; body.replaceChildren(x.body); alerts.replaceChildren(...(x.alerts ? [x.alerts] : [])); tiles.replaceChildren(x.tiles);
+        pill.className = "pill " + x.level; pill.textContent = { ok: "OK", warn: "Warning", bad: "Problem" }[x.level];
+      } catch (e) { body.className = "err"; body.textContent = e.message; alerts.replaceChildren(); tiles.replaceChildren(); pill.className = "pill bad"; pill.textContent = "Unreachable"; }
     }
     refresh();
     // "Allow actions": off by default, locked off for untested sources. Buttons appear only while it is on and the source offers actions.
-    const allow = h("input", { type: "checkbox", checked: c.actions, disabled: c.untested });
+    const allow = h("input", { type: "checkbox", checked: c.actions, disabled: c.untested, style: "width:auto;flex:none;margin:0" });
     allow.onchange = async () => { try { await api(`api/network/${c.id}/allow-actions`, { on: allow.checked }); load(); } catch (e) { allow.checked = !allow.checked; alert(e.message); } };
     const slot = h("div", {}, ...(c.actions ? c.offered : []).map(a => h("button", { title: a.risk + " risk", onclick: async () => {
       if (a.confirm && !confirm(`${a.label}?`)) return;
       try { await api(`api/network/${c.id}/action`, { action: a.name }); refresh(); } catch (e) { alert(e.message); } } }, a.label)));
-    return h("div", { class: "card", style: "margin-bottom:12px" }, h("div", { class: "bar-row" },
-      h("span", {}, h("strong", {}, c.name), " ", h("span", { class: "pill" }, (NW_TYPES[c.type] || { label: c.type }).label), " ", h("span", { class: "mute" }, c.host)),
+    return h("div", { style: "margin-bottom:24px" }, alerts, h("div", { class: "card", style: "margin-bottom:12px" }, h("div", { class: "bar-row", style: "margin-bottom:2px" },
+      h("h2", { class: "lbl", style: "margin:0" }, ic("network", 20), c.name, " ", pill),
       h("span", {}, h("button", { onclick: refresh }, "Refresh"), " ", h("button", { class: "link", onclick: async () => { if (confirm(`Remove "${c.name}"? Its saved key is deleted too. Nothing on the device changes.`)) { await api(`api/network/${c.id}/delete`, {}); load(); } } }, "Remove"))),
-      h("label", { class: c.untested ? "mute" : "" }, allow, " Allow actions", c.untested ? " (untested, no device to try it on)" : " (off = Tether only reads)"), slot, body);
+      h("div", { class: "mute" }, (NW_TYPES[c.type] || { label: c.type }).label + " · " + c.host), tiles,
+      h("label", { class: c.untested ? "mute" : "", style: "display:flex;align-items:center;gap:6px;margin-top:10px" }, allow, " Allow actions", c.untested ? " (untested, no device to try it on)" : " (off = Tether only reads)"), slot), body);
   }
   const type = h("select", {}, ...Object.entries(NW_TYPES).map(([k, t]) => h("option", { value: k }, t.label)));
   const name = h("input", { placeholder: "A name you will recognise", maxlength: "60" }), host = h("input", {}), site = h("input", { placeholder: "empty = the first site" }),
