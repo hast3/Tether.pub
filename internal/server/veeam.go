@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -295,6 +296,23 @@ func (s *Server) veeamView(d veeamData, name string, t int64) map[string]any {
 		level = "warn"
 	}
 	return map[string]any{"level": level, "job": it.Job, "result": it.Result, "newest": it.Newest, "days": it.Days, "live": it.Live, "pct": it.Pct, "liveAt": it.LiveAt, "at": d.at, "maxHours": s.settingInt("backup_max_hours"), "repos": d.reposFor(name)}
+}
+
+// veeamReason says in plain words why the Backups page has no Veeam data; "" when it has some.
+func (s *Server) veeamReason(d veeamData) string {
+	switch {
+	case d.at == 0:
+		return "Tether has not read Veeam yet: the first read comes about a minute after Tether starts. Refresh shortly."
+	case d.err != "":
+		return "The last Veeam read failed: " + d.err
+	case s.backupOmitted(d.machine):
+		return d.name + " is on the backup omit list, so its Veeam data is hidden. Remove it from the omit list in Settings."
+	}
+	return ""
+}
+
+func (s *Server) handleVeeamState(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]string{"reason": s.veeamReason(s.veeamSnap())})
 }
 
 // reposFor: the backup repositories, shown on the Veeam machine only.

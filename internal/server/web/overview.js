@@ -285,7 +285,7 @@ async function showOverview() {
     bar.replaceChildren(h("strong", {}, NAV.overview),
       h("span", { class: "row" }, h("button", { "aria-label": "Zoom out", onclick: () => setZoom(z / 1.25) }, "-"), h("span", { class: "mute ovpct" }, Math.round(z * 100) + "%"), h("button", { "aria-label": "Zoom in", onclick: () => setZoom(z * 1.25) }, "+"), h("button", { onclick: fitAll }, "Fit all"),
         ...(editing ? [h("span", { class: "mute ovhint" }, "Cards snap to the grid (hold Alt to place freely)"), h("button", { onclick: addZone }, "Add zone"), h("button", { onclick: cancel }, "Cancel"), h("button", { class: "primary", onclick: done }, "Done")]
-          : [canEdit ? h("button", { onclick: () => { editing = true; draw(); } }, "Edit") : h("span", { class: "mute" }, "Read-only")])));
+          : [canEdit ? h("button", { onclick: () => { editing = true; draw(); } }, "Arrange layout") : h("span", { class: "mute" }, "Read-only")])));
     const n = list.find(x => x.id === openId); n ? fill(n) : close();
   }
   async function done() {

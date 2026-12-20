@@ -1,0 +1,9 @@
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    network_mode: host
+    volumes:
+      - ha-config:/config
+    restart: unless-stopped
+volumes:
+  ha-config:

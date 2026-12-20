@@ -28,3 +28,20 @@ func TestClassifyKind(t *testing.T) {
 		}
 	}
 }
+
+func TestVMFromIDs(t *testing.T) {
+	for _, c := range [][3]string{
+		{"VMware, Inc.", "VMware7,1", "vmware"},
+		{"Microsoft Corporation", "Virtual Machine", "hyperv"},
+		{"QEMU", "Standard PC (Q35 + ICH9, 2009)", "kvm"},
+		{"Xen", "HVM domU", "xen"},
+		{"innotek GmbH", "VirtualBox", "virtualbox"},
+		{"Dell Inc.", "PowerEdge R740", ""},
+		{"Microsoft Corporation", "Surface Laptop 4", ""},
+		{"", "", ""},
+	} {
+		if got := vmFromIDs(c[0], c[1]); got != c[2] {
+			t.Errorf("%v: got %q", c[:2], got)
+		}
+	}
+}

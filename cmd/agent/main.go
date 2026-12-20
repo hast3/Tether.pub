@@ -319,6 +319,8 @@ func installRustDesk(t proto.Task, send func(proto.Msg) error) *proto.TaskResult
 	if runtime.GOOS != "linux" && runtime.GOOS != "windows" || (runtime.GOOS == "linux" && os.Geteuid() != 0 && !useSudo) {
 		return &proto.TaskResult{State: "failed", Detail: "agent must run as root (or the tether account with sudo) on Linux"}
 	}
+	running.Add(1) // a self-update waits for this, so it cannot kill the install half way
+	defer running.Add(-1)
 	send(proto.Msg{Type: "taskresult", Result: &proto.TaskResult{State: "running"}})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
@@ -328,12 +330,16 @@ func installRustDesk(t proto.Task, send func(proto.Msg) error) *proto.TaskResult
 		cmd = exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", rustdeskInstallWin)
 	}
 	cmd.Env = append(os.Environ(), rd...)
+	cmd.WaitDelay = 10 * time.Second // else a child that outlives the timeout holds the pipe open and wedges the install lock for good
 	out, err := cmd.CombinedOutput()
 	tail := strings.TrimSpace(string(out))
 	if t.Password != "" {
 		tail = strings.ReplaceAll(tail, t.Password, "***")
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			tail = "timed out after 20 minutes. " + tail
+		}
 		return &proto.TaskResult{State: "failed", Detail: tail}
 	}
 	for i := 0; i < 12 && rustdeskID() == ""; i++ { // the ID appears a few seconds after the service starts

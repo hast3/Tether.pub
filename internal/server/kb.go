@@ -52,6 +52,7 @@ func (s *Server) handleSaveKB(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", 400)
 		return
 	}
+	s.db.QueryRow(`SELECT id FROM machines WHERE name=? AND revoked=0`, in.Machine).Scan(&in.Machine) // agents may pass the machine name
 	in.Title, in.Tags = strings.TrimSpace(in.Title), strings.ToLower(strings.Join(strings.Fields(in.Tags), " "))
 	if in.Category = strings.Join(strings.Fields(in.Category), " "); in.Category == "" {
 		in.Category = "How-to"

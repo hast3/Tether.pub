@@ -13,14 +13,30 @@ import (
 // About page "Update now" (Docker install). The server and the updater service share the data folder:
 // the server drops data/.update-now, the updater (tools/updater-loop.sh) picks it up within seconds, runs the
 // same update as its timer, and writes the outcome to data/.update-status. data/.updater-alive is its heartbeat,
-// so no heartbeat = no Docker updater = "manual update only".
+// so no heartbeat for a long while = no Docker updater = "manual update only".
 
 func (s *Server) updFile(n string) string { return filepath.Join(s.dir, n) }
 
-func (s *Server) updaterAlive() bool {
-	fi, err := os.Stat(s.updFile(".updater-alive"))
-	return err == nil && time.Since(fi.ModTime()) < 30*time.Second
+var startedAt = time.Now()
+
+// updaterState: "yes" (heartbeat under 3 minutes old; it is written every 10 s, but a rebuild or restart of the
+// updater pauses it), "checking" (no fresh heartbeat yet: this server just started, or the last one is under 15
+// minutes old), "no" (none for long enough that there is no updater).
+func (s *Server) updaterState() string {
+	age := time.Duration(1<<62 - 1)
+	if fi, err := os.Stat(s.updFile(".updater-alive")); err == nil {
+		age = time.Since(fi.ModTime())
+	}
+	switch {
+	case age < 3*time.Minute:
+		return "yes"
+	case age < 15*time.Minute || time.Since(startedAt) < 3*time.Minute:
+		return "checking"
+	}
+	return "no"
 }
+
+func (s *Server) updaterAlive() bool { return s.updaterState() == "yes" }
 
 func (s *Server) handleUpdaterGet(w http.ResponseWriter, r *http.Request) {
 	st := ""
@@ -39,11 +55,11 @@ func (s *Server) handleUpdaterGet(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, 200, map[string]any{"docker": s.updaterAlive(), "version": version.V, "status": st, "state": state, "latest": latest})
+	writeJSON(w, 200, map[string]any{"docker": s.updaterAlive(), "updater": s.updaterState(), "version": version.V, "status": st, "state": state, "latest": latest})
 }
 
 func (s *Server) handleUpdaterRun(w http.ResponseWriter, r *http.Request) {
-	if !s.updaterAlive() {
+	if s.updaterState() == "no" {
 		http.Error(w, "manual update only: the Docker updater is not running", 409)
 		return
 	}

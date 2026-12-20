@@ -51,6 +51,8 @@ In Tether: Hosts tab, Add: type Proxmox, address `192.0.2.2`, username `tether@p
 
 If it says "gave the token an empty list", step 3 was missed or was added as a User Permission. More: [hypervisors.md](../hypervisors.md).
 
+This login is read-only. VM actions are optional and need a second API token ("Turn on VM actions" on the host), and the Community Scripts tab needs a root SSH login for the Proxmox host: see [what each login can do](../hypervisor-privileges.md).
+
 ## 6. Next
 - Alerts to your phone, chat or email (Settings, Notification channels), Veeam backups, RustDesk, a Homepage tile: [optional.md](../optional.md).
 - Groups, hiding a drive, patching, a read-only viewer login: [using.md](../using.md).

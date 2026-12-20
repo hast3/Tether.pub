@@ -63,6 +63,8 @@ Agent options (`tether-agent --help`): `--server`, `--token` (enrol), `--install
 | Agent (self-update or by hand) | `tether-agent.json`; the machine keeps its card. |
 
 ## Back up
+**The easy way:** Menu, Settings, **Export server**. Type a password and you get one file, `tether-export-<date>.tether`, with everything: users, machines, flows, saved credentials, settings, the key that opens saved credentials and your `.env` settings. The server keeps running. Keep the file and its password safe: together they open everything. The file is the same on Windows, Linux and Docker. The manual method below still works as a fallback.
+
 **What to back up:** `data/` and `.env`. Nothing else is needed to rebuild the server from scratch. Agents need no backup (they can be re-enrolled).
 
 Copy while the server is stopped, so the database is complete:
@@ -77,6 +79,9 @@ Without Docker: stop the server, copy the `--data` folder (and your environment 
 Treat the backup as a secret: it holds the key to every enrolled agent and `secret.key`. Keep it somewhere only you can read.
 
 ## Restore, or move to another computer
+**The easy way:** (1) while the old server is still on, point each agent at the new address if it will change (section 3). (2) Install the new server and open it. On its sign-in page choose **Restore from an export**, pick the file, type its password, read the summary, tick which `.env` settings to bring (address and folder settings are unticked by default) and press Restore. On a server already in use, the same thing is Settings, **Import an export**; it saves a restore point (`pre-import-<time>.tether` in the data folder) first. Then sign in with your old user name, password and phone. Settings you bring across are kept in `data/tether.env` and win over the same names in `.env`.
+
+**The manual way (fallback):**
 1. Install the server on the new computer ([server-docker.md](install/server-docker.md)) but **stop before step 3** (do not start it).
 2. Put your backed-up `data/` folder and `.env` in the Tether folder (`sudo tar -xzf tether-backup-<date>.tgz`).
 3. `docker compose up -d --build`. Sign in with your old password and phone.

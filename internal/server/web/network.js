@@ -24,14 +24,21 @@ const NW_KINDS = [["gateway", "Gateways", "net-gateway"], ["switch", "Switches",
 const NW_ICON = { gateway: "net-gateway", switch: "net-switch", ap: "net-ap" };
 
 // One answer from the server into pieces: level, the "Needs a look" box, header tiles and the sections. Fixed order (gateway, switch, AP, other; by name inside), so a refresh never reshuffles; problems show in the box and on the tile's top border.
-function nwRender(r) {
+// `al` = this network's firing alerts from api/alerts (machine "nw:<id>"): an acknowledged or muted one leaves the box; muted ones are listed small below it. Firmware and health warnings have no alert, so no buttons.
+function nwRender(r, al = [], again = () => {}) {
   const ds = r.devices.slice().sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)), issues = [];
-  for (const w of r.wan) if (!w.up) issues.push(["bad", `Internet ${w.name} is down${w.detail ? ": " + w.detail : ""}`]);
+  let hid = 0;
+  const push = (kind, lv, text) => {
+    const f = al.find(x => x.kind === kind);
+    if (f && (f.dismissed || f.mute)) hid++;
+    else issues.push([lv, text, f]);
+  };
+  for (const w of r.wan) if (!w.up) push("wan:" + w.name, "bad", `Internet ${w.name} is down${w.detail ? ": " + w.detail : ""}`);
   for (const d of ds) {
-    if (d.state !== "online" || (d.health !== "ok" && (d.detail || !d.fwWait))) issues.push([d.health === "ok" ? "warn" : d.health, d.state === "online" ? `${d.name} needs a look${d.detail ? ": " + d.detail : ""}` : `${d.name} is ${nwWord[d.state] || d.state}${d.detail ? ": " + d.detail : ""}`]);
+    if (d.state !== "online" || (d.health !== "ok" && (d.detail || !d.fwWait))) push("dev:" + d.id, d.health === "ok" ? "warn" : d.health, d.state === "online" ? `${d.name} needs a look${d.detail ? ": " + d.detail : ""}` : `${d.name} is ${nwWord[d.state] || d.state}${d.detail ? ": " + d.detail : ""}`);
     if (d.fwWait) issues.push(["warn", `${d.name} has a firmware update waiting`]);
   }
-  const level = nwOverall(r) === "ok" && issues.length ? "warn" : nwOverall(r);
+  const level = hid ? (issues.some(i => i[0] === "bad") ? "bad" : issues.length ? "warn" : "ok") : nwOverall(r) === "ok" && issues.length ? "warn" : nwOverall(r);
   const card = (title, icon, ...kids) => h("div", { class: "card" }, h("h2", { class: "lbl" }, ic(icon), title), ...kids);
   const tile = (label, icon, val, sub) => h("div", { class: "stt" }, h("div", { class: "mute" }, ic(icon), label), h("b", {}, val), sub ? h("div", { class: "mute" }, sub) : null);
   const on = ds.filter(d => d.state === "online").length, fw = ds.filter(d => d.fwWait).length, poeU = ds.reduce((t, d) => t + d.poeUsed, 0), poeM = ds.reduce((t, d) => t + d.poeMax, 0);
@@ -52,8 +59,8 @@ function nwRender(r) {
     const l = ds.filter(d => kind ? d.kind === kind : !known.has(d.kind));
     if (l.length) cards.push(card(`${title} (${l.filter(d => d.state === "online").length} of ${l.length} online)`, icon, h("div", { class: "bays nwwide" }, ...l.map(devTile))));
   }
-  const alerts = issues.length ? h("div", { class: "card", style: "margin-bottom:12px;border-color:var(--" + level + ")" }, h("h2", { class: "lbl" }, ic("warning"), "Needs a look"), ...issues.map(i => h("div", {}, nwPill(i[0]), " " + i[1]))) : null;
-  return { level, alerts, tiles: h("div", { class: "stiles" }, ...tiles), body: cards.length ? h("div", { class: "stack" }, ...cards) : h("p", { class: "mute" }, "No devices reported.") };
+  const alerts = issues.length ? h("div", { class: "card", style: "margin-bottom:12px;border-color:var(--" + level + ")" }, h("h2", { class: "lbl" }, ic("warning"), "Needs a look"), ...issues.map(i => h("div", { class: "arow" }, h("span", { class: "amsg" }, nwPill(i[0]), " " + i[1]), i[2] ? alertBtns(i[2], again) : null))) : null;
+  return { level, alerts, muted: mutedList(al.filter(f => f.mute), again), tiles: h("div", { class: "stiles" }, ...tiles), body: cards.length ? h("div", { class: "stack" }, ...cards) : h("p", { class: "mute" }, "No devices reported.") };
 }
 
 async function showNetwork() {
@@ -68,8 +75,9 @@ async function showNetwork() {
     async function refresh() {
       body.className = "mute"; body.textContent = "Asking…";
       try {
-        const x = nwRender(await api(`api/network/${c.id}/data`));
-        body.className = ""; body.replaceChildren(x.body); alerts.replaceChildren(...(x.alerts ? [x.alerts] : [])); tiles.replaceChildren(x.tiles);
+        const al = await api("api/alerts").then(a => a.firing.filter(f => f.machine === "nw:" + c.id), () => []); // alert state is extra: the page still works without it
+        const x = nwRender(await api(`api/network/${c.id}/data`), al, refresh);
+        body.className = ""; body.replaceChildren(x.body); alerts.replaceChildren(...[x.alerts, x.muted].filter(Boolean)); tiles.replaceChildren(x.tiles);
         pill.className = "pill " + x.level; pill.textContent = { ok: "OK", warn: "Warning", bad: "Problem" }[x.level];
       } catch (e) { body.className = "err"; body.textContent = e.message; alerts.replaceChildren(); tiles.replaceChildren(); pill.className = "pill bad"; pill.textContent = "Unreachable"; }
     }

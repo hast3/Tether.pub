@@ -117,6 +117,12 @@ func TestVMActions(t *testing.T) {
 	if rec := act(`{"vm":"web","action":"restart","confirm":"web"}`); rec.Code != 200 || len(did) != 1 {
 		t.Fatalf("%d %s %v", rec.Code, rec.Body, did)
 	}
+	for k := range vmKinds { // every kind in the map must get through the handler
+		did = nil
+		if rec := act(`{"vm":"web","action":"` + k + `","confirm":"web","name":"n"}`); rec.Code != 200 || len(did) != 1 {
+			t.Fatalf("%s: %d %s", k, rec.Code, rec.Body)
+		}
+	}
 	// player-gated VM: no agent, offline agent, old agent, players, then clear
 	if realmVM.MatchString("game-1") {
 		t.Fatal("no VM is player-gated unless TETHER_PLAYER_GATE is set")
@@ -191,5 +197,104 @@ func TestOpsLoginReuse(t *testing.T) {
 	}
 	if _, ok := s.credentialSet("hv:h1", "ops"); !ok {
 		t.Fatal("reuse must create the ops login from the connection login")
+	}
+}
+
+type fakeCloner struct {
+	fakeOps
+	cloned *[]hv.CloneSpec
+}
+
+func (f fakeCloner) Templates(context.Context) ([]string, error) { return []string{"tpl"}, nil }
+func (f fakeCloner) Clone(_ context.Context, c hv.CloneSpec) (string, error) {
+	*f.cloned = append(*f.cloned, c)
+	return "created", nil
+}
+
+func TestVMClone(t *testing.T) {
+	s := testServer(t)
+	var did []string
+	var cloned []hv.CloneSpec
+	s.hvNew = func(c hv.Config) (hv.Provider, error) { return fakeCloner{fakeOps{fakeHV{c}, &did}, &cloned}, nil }
+	s.db.Exec(`INSERT INTO hypervisors(id,name,type,host,insecure,created) VALUES('h1','esx','esxi','h',0,1)`)
+	post := func(h http.HandlerFunc, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/x", strings.NewReader(body))
+		req.SetPathValue("id", "h1")
+		h(rec, req)
+		return rec
+	}
+	body := `{"template":"tpl","name":"new1","confirm":"new1","mb":2048,"powerOn":true}`
+	if rec := post(s.handleVMClone, body); rec.Code != 400 || !strings.Contains(rec.Body.String(), "tether-ops") || len(cloned) != 0 {
+		t.Fatalf("no ops login must stay read-only: %d %s", rec.Code, rec.Body)
+	}
+	post(s.handleOpsLogin, `{"username":"tether-ops","secret":"OPS-SECRET"}`)
+	if rec := post(s.handleVMClone, `{"template":"tpl","name":"new1","confirm":"other"}`); rec.Code != 400 || len(cloned) != 0 {
+		t.Fatalf("a wrong typed name must do nothing: %d", rec.Code)
+	}
+	if rec := post(s.handleVMTemplates, `{}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), "tpl") {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	if rec := post(s.handleVMClone, body); rec.Code != 200 || len(cloned) != 1 || cloned[0].MB != 2048 || !cloned[0].PowerOn {
+		t.Fatalf("%d %s %+v", rec.Code, rec.Body, cloned)
+	}
+	var n int
+	s.db.QueryRow(`SELECT COUNT(*) FROM audit WHERE action='vm.clone' AND detail LIKE '%new1 from tpl%' AND detail NOT LIKE '%OPS-SECRET%'`).Scan(&n)
+	if n != 1 {
+		t.Fatal("clone must be audited")
+	}
+}
+
+// Destructive actions (revert, hard power off, reset) never run off the LAN, and need the typed name.
+func TestDestructiveActionsLANOnly(t *testing.T) {
+	for _, k := range []string{"snap-revert", "snap-delete", "snap-delete-all", "suspend", "rename", "notes", "cores-per-socket", "hotadd", "disk-remove", "unregister", "vm-delete", "poweroff", "reset", "net-set"} {
+		if remoteVMAction(k) {
+			t.Fatalf("%s must stay LAN only", k)
+		}
+	}
+	s := testServer(t)
+	var did []string
+	s.hvNew = func(c hv.Config) (hv.Provider, error) { return fakeOps{fakeHV{c}, &did}, nil }
+	s.db.Exec(`INSERT INTO hypervisors(id,name,type,host,insecure,created) VALUES('h1','esx','esxi','h',0,1)`)
+	s.db.Exec(`INSERT INTO credentials(machine,name,user_enc,secret_enc,updated) VALUES('hv:h1','ops','x','x',1)`)
+	for _, k := range []string{"snap-revert", "poweroff", "reset"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/x", strings.NewReader(`{"vm":"web","action":"`+k+`","name":"s1","confirm":"nope"}`))
+		req.SetPathValue("id", "h1")
+		s.handleVMAction(rec, req)
+		if rec.Code != 400 || len(did) != 0 {
+			t.Fatalf("%s without the typed name must do nothing: %d", k, rec.Code)
+		}
+	}
+}
+
+// Every action kind except the four allowed remotely stays LAN only, and the read-only views are never remote or viewer reachable.
+func TestNewKindsLANOnly(t *testing.T) {
+	for k := range vmKinds {
+		if remoteVMAction(k) != (k == "restart" || k == "poweron" || k == "shutdown" || k == "snap-create") {
+			t.Fatalf("%s: remote rule changed", k)
+		}
+	}
+	for _, p := range []string{"/api/hypervisors/h1/view", "/api/hypervisors/h1/host-action"} {
+		req := httptest.NewRequest("POST", p, nil)
+		if remoteMay(req) || viewerMay(req) {
+			t.Fatalf("%s must be LAN only and not viewer reachable", p)
+		}
+	}
+}
+
+func TestISOUploadLANOnlyAndTyped(t *testing.T) {
+	req := httptest.NewRequest("POST", "/api/hypervisors/h1/iso-upload", nil)
+	if remoteMay(req) || viewerMay(req) {
+		t.Fatal("ISO upload must be LAN only and not viewer reachable")
+	}
+	s := testServer(t)
+	s.db.Exec(`INSERT INTO hypervisors(id,name,type,host,insecure,created) VALUES('h1','esx','esxi','h',0,1)`)
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/x?datastore=d&name=a.iso&confirm=wrong", strings.NewReader("data"))
+	r.SetPathValue("id", "h1")
+	s.handleISOUpload(rec, r)
+	if rec.Code != 400 {
+		t.Fatalf("a wrong typed name must stop the upload: %d", rec.Code)
 	}
 }

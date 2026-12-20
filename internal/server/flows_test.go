@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -146,5 +147,43 @@ func TestPickChannels(t *testing.T) {
 	}
 	if g := ids(pickChannels(all, map[string]any{"channel": ""})); g != "abc" {
 		t.Fatalf("all: %q", g)
+	}
+}
+
+func TestRiskyScriptNeedsAskFirstAndRunsAreRecorded(t *testing.T) {
+	s, sc, tasks := flowFixture(t)
+	newTG(t, s, "42")
+	d := flowDocFor(sc)
+	if bad, _ := s.validateFlow(d); bad != "" {
+		t.Fatal("plain script refused:", bad)
+	}
+	s.db.Exec(`UPDATE scripts SET risky=1 WHERE id=?`, sc)
+	if bad, _ := s.validateFlow(d); !strings.Contains(bad, "Ask first") {
+		t.Fatalf("a risky script with no gate saved: %q", bad)
+	}
+	d.Nodes = append(d.Nodes, flowNode{ID: "q", Type: "logic.approval", Cfg: map[string]any{"channel": "tg1", "minutes": float64(5)}})
+	d.Edges = []flowEdge{{"t", "next", "q"}, {"q", "next", "a"}, {"a", "ok", "c"}, {"a", "fail", "c"}, {"c", "true", "y"}, {"c", "false", "n"}}
+	if bad, _ := s.validateFlow(d); bad != "" {
+		t.Fatal("gated risky script refused:", bad)
+	}
+	// a saved flow that skips the gate still does not run the script
+	doc, _ := json.Marshal(flowDocFor(sc))
+	s.db.Exec(`INSERT INTO flows(id,name,doc,enabled,version,created,updated) VALUES('f2','skip',?,0,1,1,1)`, string(doc))
+	f, _ := s.loadFlow("f2")
+	run, _ := s.startFlowRun(f, "", "tester", false)
+	if nr := s.loadNodeRuns(run); *tasks != 0 || nr["a"].State != "failed" {
+		t.Fatalf("risky script ran without approval: tasks=%d state=%s", *tasks, nr["a"].State)
+	}
+	// a plain run records which script made the command
+	s.db.Exec(`UPDATE scripts SET risky=0 WHERE id=?`, sc)
+	s.startFlowRun(f, "", "tester", false)
+	var n int
+	s.db.QueryRow(`SELECT COUNT(*) FROM commands WHERE script=? AND machine='m1'`, sc).Scan(&n)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/scripts/"+sc+"/runs", nil)
+	req.SetPathValue("id", sc)
+	s.handleScriptRuns(rec, req)
+	if n != 1 || !strings.Contains(rec.Body.String(), `"machine":"m1"`) {
+		t.Fatalf("history: n=%d %s", n, rec.Body.String())
 	}
 }

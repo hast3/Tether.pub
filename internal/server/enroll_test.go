@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -33,6 +34,40 @@ func TestBatchTokenUsesAndRevoke(t *testing.T) {
 	s.db.QueryRow(`SELECT COUNT(*) FROM audit WHERE action='enroll.ok' AND detail LIKE '%pc1%office%'`).Scan(&n)
 	if n != 2 {
 		t.Fatalf("want 2 audited enrolments with machine name and label, got %d", n)
+	}
+}
+
+func TestNeverExpiresUnlimitedToken(t *testing.T) {
+	s := testServer(t)
+	mk := func(body string) (int, string) {
+		w := httptest.NewRecorder()
+		s.handleNewEnrollToken(w, httptest.NewRequest("POST", "/api/enroll-tokens", strings.NewReader(body)))
+		var o struct{ Token string }
+		json.Unmarshal(w.Body.Bytes(), &o)
+		return w.Code, o.Token
+	}
+	if c, _ := mk(`{"never":true}`); c != 400 {
+		t.Fatalf("never without 'I understand' got %d", c)
+	}
+	c, tok := mk(`{"never":true,"unlimited":true,"understood":true,"label":"template"}`)
+	if c != 200 {
+		t.Fatalf("got %d", c)
+	}
+	for i := 0; i < 3; i++ {
+		if enrollWith(s, tok) != 200 {
+			t.Fatal("never/unlimited token refused")
+		}
+	}
+	w := httptest.NewRecorder()
+	s.handleEnrollTokens(w, httptest.NewRequest("GET", "/api/enroll-tokens", nil))
+	if !strings.Contains(w.Body.String(), `"never":true`) {
+		t.Fatal("not listed as never: " + w.Body.String())
+	}
+	r := httptest.NewRequest("POST", "/", nil)
+	r.SetPathValue("id", "1")
+	s.handleRevokeEnrollToken(httptest.NewRecorder(), r)
+	if enrollWith(s, tok) != 401 {
+		t.Fatal("revoked never-token still enrols")
 	}
 }
 

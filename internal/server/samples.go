@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS credentials(
   machine TEXT NOT NULL, name TEXT NOT NULL, user_enc TEXT NOT NULL, secret_enc TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(machine,name));
 CREATE TABLE IF NOT EXISTS alert_state(machine TEXT NOT NULL, kind TEXT NOT NULL, firing INTEGER NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(machine,kind));
+CREATE TABLE IF NOT EXISTS alert_mute(machine TEXT NOT NULL, kind TEXT NOT NULL, until INTEGER NOT NULL, PRIMARY KEY(machine,kind)); -- until = unix time; 0 = until it recovers
 CREATE TABLE IF NOT EXISTS alert_log(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, machine TEXT NOT NULL, kind TEXT NOT NULL, msg TEXT NOT NULL, sent TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_behind(machine TEXT PRIMARY KEY, since INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS scripts(
@@ -202,7 +203,7 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, k+" must be a number from "+strconv.FormatInt(rg[0], 10)+" to "+strconv.FormatInt(rg[1], 10), 400)
 				return
 			}
-		} else if len(v) > map[bool]int{true: 4000, false: 300}[k == "card_layout"] || strings.ContainsAny(v, "\r\n\x00") {
+		} else if len(v) > map[bool]int{true: 20000, false: 300}[k == "card_layout"] || strings.ContainsAny(v, "\r\n\x00") {
 			http.Error(w, k+" is too long or has line breaks", 400)
 			return
 		}

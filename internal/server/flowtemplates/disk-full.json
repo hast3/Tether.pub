@@ -1,0 +1,9 @@
+{"id":"disk-full","name":"Disk full, then clean up","about":"When a disk goes over 90%, tells you, asks, then clears old temp files. Pick the machines and the Telegram chat.",
+"doc":{"nodes":[
+{"id":"t","type":"trigger.disk","x":40,"y":60,"cfg":{"pct":90,"targets":[]}},
+{"id":"n","type":"action.telegram","x":280,"y":60,"cfg":{"text":"A disk is over 90% full.","channel":""}},
+{"id":"q","type":"logic.approval","x":520,"y":60,"cfg":{"channel":"","text":"Clear old temp files now?","minutes":60}},
+{"id":"c","type":"action.script","x":760,"y":60,"cfg":{"scriptName":"Clear temp files","param":"","targets":[]}},
+{"id":"ok","type":"action.telegram","x":1000,"y":20,"cfg":{"text":"Temp files cleared.","channel":""}},
+{"id":"bad","type":"action.telegram","x":1000,"y":160,"cfg":{"text":"Clean-up failed.","channel":""}}],
+"edges":[{"from":"t","out":"next","to":"n"},{"from":"n","out":"ok","to":"q"},{"from":"n","out":"fail","to":"q"},{"from":"q","out":"next","to":"c"},{"from":"c","out":"ok","to":"ok"},{"from":"c","out":"fail","to":"bad"}]}}

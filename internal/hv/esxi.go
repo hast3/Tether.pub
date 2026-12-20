@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/vmware/govmomi"
 	"github.com/vmware/govmomi/view"
@@ -46,17 +47,21 @@ func (e *esxi) List(ctx context.Context) (Result, error) {
 }
 
 func esxiRead(ctx context.Context, cl *vim25.Client) (Result, error) {
-	v, err := view.NewManager(cl).CreateContainerView(ctx, cl.ServiceContent.RootFolder, []string{"VirtualMachine", "HostSystem"}, true)
+	v, err := view.NewManager(cl).CreateContainerView(ctx, cl.ServiceContent.RootFolder, []string{"VirtualMachine", "HostSystem", "Datastore"}, true)
 	if err != nil {
 		return Result{}, err
 	}
 	defer v.Destroy(ctx)
 	var vms []mo.VirtualMachine
 	var hosts []mo.HostSystem
-	if err := v.Retrieve(ctx, []string{"VirtualMachine"}, []string{"name", "summary", "runtime.host"}, &vms); err != nil {
+	if err := v.Retrieve(ctx, []string{"VirtualMachine"}, []string{"name", "summary", "runtime.host", "snapshot"}, &vms); err != nil {
 		return Result{}, err
 	}
 	if err := v.Retrieve(ctx, []string{"HostSystem"}, []string{"name", "summary"}, &hosts); err != nil {
+		return Result{}, err
+	}
+	var stores []mo.Datastore
+	if err := v.Retrieve(ctx, []string{"Datastore"}, []string{"summary", "host"}, &stores); err != nil {
 		return Result{}, err
 	}
 	var r Result
@@ -81,6 +86,17 @@ func esxiRead(ctx context.Context, cl *vim25.Client) (Result, error) {
 		}
 		r.Hosts = append(r.Hosts, hi)
 	}
+	for _, d := range stores {
+		x := Datastore{Name: d.Summary.Name, Type: d.Summary.Type, CapMB: d.Summary.Capacity >> 20, FreeMB: d.Summary.FreeSpace >> 20, Accessible: d.Summary.Accessible}
+		if d.Summary.Uncommitted > 0 {
+			x.ProvMB = (d.Summary.Capacity - d.Summary.FreeSpace + d.Summary.Uncommitted) >> 20
+		}
+		for _, m := range d.Host {
+			x.Hosts = append(x.Hosts, names[m.Key.Value])
+		}
+		r.Datastores = append(r.Datastores, x)
+	}
+	finishStores(&r)
 	for _, vm := range vms {
 		s := vm.Summary
 		power := map[string]string{"poweredOn": "on", "poweredOff": "off", "suspended": "suspended"}[string(s.Runtime.PowerState)]
@@ -90,6 +106,9 @@ func esxiRead(ctx context.Context, cl *vim25.Client) (Result, error) {
 		x := VM{Name: vm.Name, Power: power, CPUs: int(s.Config.NumCpu), MemTotal: int64(s.Config.MemorySizeMB), CPUPct: -1}
 		if g := s.Guest; g != nil && net.ParseIP(g.IpAddress).To4() != nil {
 			x.IP = g.IpAddress
+		}
+		if vm.Snapshot != nil {
+			x.OldSnaps = oldSnaps(vm.Snapshot.RootSnapshotList, time.Now())
 		}
 		if vm.Runtime.Host != nil {
 			x.Host = names[vm.Runtime.Host.Value]

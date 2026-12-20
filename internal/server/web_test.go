@@ -24,6 +24,7 @@ assert.strictEqual(names({sort:"seen"}),"c-lin,b-win,a-lin");
 assert.strictEqual(names({sort:"backup"}),"a-lin,b-win,c-lin");
 assert.strictEqual(names({sort:"updates"}),"a-lin,b-win,c-lin");
 assert.strictEqual(names({sort:"nonsense"}),"a-lin,b-win,c-lin");
+L[0].id="1";L[1].id="2";L[2].id="3";assert.strictEqual(names({sort:"custom",order:["3","1"]}),"c-lin,b-win,a-lin");assert.strictEqual(names({sort:"custom"}),"a-lin,b-win,c-lin");
 L[2].hello={virt:"kvm"};const vm=m=>m.name==="a-lin";
 const nv=(k)=>listMachines(L,{kind:k},vm).map(m=>m.name).join();
 L[0].groups=["g1"];assert.strictEqual(names({group:"g1"}),"b-win");assert.strictEqual(names({group:"nope"}),"");

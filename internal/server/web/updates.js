@@ -60,7 +60,7 @@ async function showUpdates() {
     const all = h("input", { type: "checkbox", "aria-label": "Select all", checked: sel.length > 0 && sel.every(m => upSel.has(m.id)), onchange: e => { sel.forEach(m => e.target.checked ? upSel.add(m.id) : upSel.delete(m.id)); draw(); } });
     const chip = (k, l) => h("button", { class: upFilter[k] ? "on" : "", onclick: () => { upFilter[k] = !upFilter[k]; draw(); } }, l);
     const os = (v, l) => h("button", { class: upFilter.os === v ? "on" : "", onclick: () => { upFilter.os = v; draw(); } }, l);
-    table.replaceChildren(h("div", {}, h("div", { class: "rng" }, h("label", { class: "upall" }, all, " Select all"), chip("sec", "Security only"), chip("reboot", "Needs restart"), os("all", "All"), os("linux", "Linux"), os("win", "Windows")),
+    table.replaceChildren(h("div", {}, h("div", { class: "rng" }, h("label", { class: "upall" }, all, " Select all"), chip("sec", "Has security updates"), chip("reboot", "Needs restart"), os("all", "Any system"), os("linux", "Linux"), os("win", "Windows")),
       sortBar("up", SORT_COLS, draw),
       h("table", { class: "uptbl" }, h("tr", {}, h("th", {}), ...SORT_COLS.map((t, i) => sortTh("up", t, i, draw)), h("th", {})),
         ...sortRows("up", sorted(rs), SORT_GET).map(m => {
@@ -75,9 +75,9 @@ async function showUpdates() {
     drawBar();
   }
   const picked = () => ms.filter(m => upSel.has(m.id));
-  async function describe(scope) { // from each agent's last check, not a live dry run
+  async function describe(scope, list = picked()) { // from each agent's last check, not a live dry run
     let t = "Preview (from each machine's last check, not a live dry run)\n";
-    for (const m of picked()) {
+    for (const m of list) {
       const { patches: p } = await api(`api/machines/${m.id}/patches`), u = ((p && p.updates) || []).filter(x => scope === "all" || x.security), total = p ? (scope === "security" ? p.security : p.pending) : 0;
       t += `\n${m.name}: ${total} to install\n` + u.map(x => `  ${x.name} ${x.version || ""}${x.security ? "  [security]" : ""}`).join("\n") + (total > u.length ? `\n  ...and ${total - u.length} more not listed by the agent` : "") + "\n";
     }
@@ -87,20 +87,46 @@ async function showUpdates() {
     err.textContent = ""; out.hidden = false; out.textContent = "Reading the last check…";
     try { out.textContent = await describe(scope); } catch (e) { out.hidden = true; err.textContent = e.message; }
   }
-  async function install(scope) {
+  async function install(scope, list = picked(), confirmed = false) {
     err.textContent = ""; let text;
-    try { text = await describe(scope); } catch (e) { err.textContent = e.message; return; }
-    if (!confirm(`Install ${scope === "security" ? "security updates only" : "ALL updates"} on ${picked().length} machine(s)?\n\n${text}\nEach runs as the agent's account, can take up to 10 minutes, and is recorded in the audit log. Nothing is restarted.`)) return;
-    bar.querySelectorAll("button").forEach(b => b.disabled = true); out.hidden = false; out.textContent = "";
-    for (const m of picked()) {
+    if (!confirmed) {
+      try { text = await describe(scope); } catch (e) { err.textContent = e.message; return; }
+      if (!confirm(`Install ${scope === "security" ? "security updates only" : "ALL updates"} on ${list.length} machine(s)?\n\n${text}\nEach runs as the agent's account, can take up to 10 minutes, and is recorded in the audit log. Nothing is restarted.`)) return;
+    }
+    bar.querySelectorAll("button").forEach(b => b.disabled = true); allBtn.disabled = true; out.hidden = false; out.textContent = "";
+    out.scrollIntoView({ block: "nearest" });
+    for (const m of list) {
       out.textContent += `${m.name}: installing…\n`;
       try {
         const { id } = await api(`api/machines/${m.id}/patches/install`, { scope, confirm: true });
         for (let r; ;) { await new Promise(ok => setTimeout(ok, 3000)); r = await api("api/commands/" + id); if (r.state !== "running") { out.textContent += `${m.name}: exit ${r.exit}${r.detail ? " (" + r.detail + ")" : ""}\n`; break; } }
       } catch (e) { out.textContent += `${m.name}: ${e.message}\n`; }
     }
-    out.textContent += "Done. Counts refresh as each agent re-checks."; setTimeout(load, 8000); load();
+    out.textContent += "Done. Counts refresh as each agent re-checks. Nothing was restarted: tick machines that say \"restart needed\" and use Restart now or Restart tonight.";
+    allBtn.disabled = false; setTimeout(load, 8000); load();
   }
+  // "Update all machines": pick security or all, see the preview, one Install button. Restart stays separate.
+  function updateAll() {
+    let scope = "security", n = 0;
+    const dlg = h("dialog", { class: "updlg" }), pick = h("div", { class: "seg", role: "radiogroup", "aria-label": "What to install" }), who = h("p", {}), pv = h("pre", { class: "uppv" }), msg = h("div", { class: "err" });
+    const ok = h("button", { class: "primary" }, "Install");
+    const list = () => ms.filter(m => tickable(m) && (scope === "security" ? pt(m).security : pt(m).pending));
+    async function draw() {
+      pick.replaceChildren(...[["security", "Security updates only"], ["all", "All updates"]].map(([v, l]) => h("button", { role: "radio", "aria-checked": String(scope === v), class: scope === v ? "on" : "", onclick: () => { scope = v; draw(); } }, l)));
+      const l = list(), skip = ms.filter(m => !tickable(m)).length, n0 = ++n;
+      who.textContent = l.length ? `${l.length} machine(s) have ${scope === "security" ? "security updates" : "updates"} waiting: ${l.map(m => m.name).join(", ")}.` + (skip ? ` ${skip} skipped (offline, not checked yet, or patching off).` : "") : `No machine has ${scope === "security" ? "security updates" : "updates"} waiting.`;
+      ok.textContent = l.length ? `Install on ${l.length} machine(s)` : "Nothing to install"; ok.disabled = !l.length;
+      pv.textContent = l.length ? "Reading the last check…" : "";
+      if (l.length) try { const t = await describe(scope, l); if (n0 === n) pv.textContent = t; } catch (e) { msg.textContent = e.message; }
+    }
+    ok.onclick = () => { const l = list(); dlg.close(); install(scope, l, true); };
+    dlg.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Update all machines"), h("button", { class: "link", onclick: () => dlg.close() }, "Close")),
+      h("p", { class: "mute" }, "What to install:"), pick, who, pv,
+      h("p", { class: "mute" }, "Each install runs on the machine, can take up to 10 minutes and is recorded in the audit log. Nothing restarts; restarting is a separate step on this page."),
+      msg, h("div", { class: "row" }, ok, h("button", { onclick: () => dlg.close() }, "Cancel")));
+    dlg.onclose = () => dlg.remove(); document.body.append(dlg); dlg.showModal(); draw();
+  }
+  const allBtn = h("button", { class: "primary lbl", onclick: updateAll }, ic("update", 16), "Update all machines");
   async function restart() {
     const need = picked().filter(m => pt(m) && pt(m).reboot);
     if (!need.length) { err.textContent = "None of the ticked machines say they need a restart."; return; }
@@ -117,9 +143,9 @@ async function showUpdates() {
   }
   function drawBar() {
     const n = upSel.size; bar.hidden = !n; if (!n) return;
-    bar.replaceChildren(h("strong", {}, `${n} selected`), h("button", { onclick: () => preview("security") }, "Preview security"), h("button", { onclick: () => preview("all") }, "Preview all"),
-      h("button", { class: "primary", onclick: () => install("security") }, "Install security"), h("button", { class: "primary", onclick: () => install("all") }, "Install all"),
-      h("button", { onclick: restart }, "Restart now"), h("button", { onclick: restartTonight }, "Restart tonight"));
+    bar.replaceChildren(h("strong", {}, `${n} ticked`), h("button", { onclick: () => preview("security") }, "List security updates"), h("button", { onclick: () => preview("all") }, "List all updates"),
+      h("button", { class: "primary", onclick: () => install("security") }, "Install security updates"), h("button", { class: "primary", onclick: () => install("all") }, "Install all updates"),
+      h("button", { onclick: restart, title: "Only the ticked machines that say they need a restart" }, "Restart now"), h("button", { onclick: restartTonight, title: "Only the ticked machines that say they need a restart" }, "Restart tonight"));
   }
   // The one settings card: pick machines or groups, day, time, length, two switches. Save turns the window on.
   async function settings(editId) {
@@ -157,6 +183,7 @@ async function showUpdates() {
     }
     dlg.onclose = () => dlg.remove(); render(); document.body.append(dlg); dlg.showModal();
   }
-  app.replaceChildren(pageHead("update", "Updates", h("button", { class: "lbl", onclick: load }, ic("restart", 16), "Refresh"), h("button", { class: "lbl", onclick: () => settings() }, ic("settings", 16), "Settings")), look, strip, band, table, err, out, bar);
+  app.replaceChildren(pageHead("update", "Updates", allBtn, h("button", { class: "lbl", onclick: () => settings() }, ic("schedules", 16), "Automatic updates"), h("button", { class: "lbl", onclick: load, title: "Reload this page's numbers" }, ic("restart", 16), "Refresh")),
+    look, strip, band, h("p", { class: "mute", style: "margin:12px 0 4px" }, "Or pick machines yourself: tick them below to install, list updates or restart."), table, err, out, bar);
   load();
 }

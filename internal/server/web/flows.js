@@ -11,15 +11,22 @@ const NT = {
   "action.wait": { t: "Wait", ports: ["next"], hint: "pauses the flow", cfg: () => ({ seconds: 60 }) },
   "trigger.machine": { t: "Machine event", ports: ["next"], hint: "starts when a machine comes online, goes offline, boots or needs a restart", cfg: () => ({ event: "offline", targets: [] }) },
   "trigger.service": { t: "Service event", ports: ["next"], hint: "starts when a service, unit or container stops, starts, fails or flaps", cfg: () => ({ kind: "service", name: "", event: "stopped", every: 2, targets: [] }) },
+  "trigger.disk": { t: "Disk full", ports: ["next"], hint: "starts when a disk goes over a percentage", cfg: () => ({ pct: 90, targets: [] }) },
+  "trigger.alert": { t: "Alert fired", ports: ["next"], hint: "starts when a Tether alert fires", cfg: () => ({ kind: "" }) },
+  "trigger.agent": { t: "New agent", ports: ["next"], hint: "starts when a new machine enrols", cfg: () => ({}) },
+  "trigger.webhook": { t: "Webhook", ports: ["next"], hint: "starts when something calls a secret link", cfg: () => ({}) },
   "action.service": { t: "Service", ports: ["ok", "fail"], hint: "start, stop, restart or set the startup type of a service, unit or container", cfg: () => ({ kind: "service", name: "", op: "restart", mode: "automatic", targets: [] }) },
   "action.power": { t: "Reboot / shut down", ports: ["ok", "fail"], hint: "restart or power off machines (asks you to confirm)", cfg: () => ({ op: "reboot", targets: [], confirmed: false }) },
   "action.wake": { t: "Wake-on-LAN", ports: ["ok", "fail"], hint: "wake a machine by its MAC address, sent from an online machine on the same network", cfg: () => ({ mac: "", targets: [] }) },
   "action.updates": { t: "Updates", ports: ["ok", "fail"], hint: "check for or install updates, or pull a newer Docker image", cfg: () => ({ op: "check", name: "", targets: [] }) },
+  "action.compose": { t: "Deploy stack", ports: ["ok", "fail"], hint: "deploys a Docker Compose stack on a Linux machine, checks it is healthy and rolls back if not (needs Ask first)", cfg: () => ({ template: "uptime-kuma", compose: "", name: "uptime-kuma", health: "", wait: 60, targets: [] }) },
+  "action.community": { t: "Community script", ports: ["ok", "fail"], hint: "runs a Proxmox VE Community Scripts library script on a Proxmox host over SSH, as root (needs Ask first)", cfg: () => ({ host: "", slug: "" }) },
   "logic.machine": { t: "If machine", ports: ["true", "false"], hint: "chooses a path from a machine's state", cfg: () => ({ machine: "", test: "online", value: 0 }) },
   "logic.condition": { t: "If", ports: ["true", "false"], hint: "chooses a path", cfg: () => ({ node: "", test: "ok", value: "" }) },
+  "logic.approval": { t: "Ask first", ports: ["next"], hint: "asks you on Telegram (Approve / Deny buttons) and waits; deny or no answer cancels the run", cfg: () => ({ channel: "", text: "", minutes: 60 }) },
 };
 // icon file per step type (icons/step-*.svg and tool-*.svg are tinted by a CSS mask so they follow the text colour); palette groups come from the type prefix
-const STEP_ICON = { "trigger.schedule": "schedule", "trigger.manual": "manual", "trigger.machine": "machine-event", "trigger.service": "service-event", "action.script": "script", "action.telegram": "notify", "action.wait": "wait", "action.service": "service", "action.power": "power", "action.wake": "wake", "action.updates": "updates", "logic.machine": "if-machine", "logic.condition": "if" };
+const STEP_ICON = { "trigger.schedule": "schedule", "trigger.manual": "manual", "trigger.machine": "machine-event", "trigger.service": "service-event", "trigger.disk": "disk-event", "trigger.alert": "alert-event", "trigger.agent": "agent-event", "trigger.webhook": "webhook", "action.script": "script", "action.telegram": "notify", "action.wait": "wait", "action.service": "service", "action.power": "power", "action.wake": "wake", "action.updates": "updates", "action.compose": "updates", "action.community": "updates", "logic.machine": "if-machine", "logic.condition": "if", "logic.approval": "approval" };
 const PAL_GROUPS = [["trigger", "Triggers"], ["action", "Actions"], ["logic", "Logic"]];
 const mi = name => h("i", { class: "mi", style: `--i:url(icons/${name}.svg)` });
 const tbtn = (icon, text, onclick, title, cls) => h("button", { class: "tb" + (cls ? " " + cls : ""), onclick, title: title || text }, mi("tool-" + icon), h("span", {}, text));
@@ -32,6 +39,18 @@ async function showAutomations() {
   setNav("automations"); clearInterval(timer);
   const body = h("div");
   app.replaceChildren(body);
+  const tplBox = h("div", { class: "card", style: "margin-bottom:12px", hidden: true });
+  const showTpl = async () => {
+    if (!tplBox.hidden) { tplBox.hidden = true; return; }
+    try {
+      const [tpls, chans] = await Promise.all([api("api/flow-templates"), api("api/channels").then(c => c.channels)]);
+      const tg = (chans.find(c => c.type === "telegram") || {}).id || "";
+      tplBox.replaceChildren(h("strong", {}, "Start from a template"), h("p", { class: "mute" }, "It opens as a new, switched-off flow. Fill in the machines, check it, then save."),
+        ...tpls.map(t => h("div", { class: "row", style: "justify-content:space-between;margin-top:8px" }, h("span", {}, h("strong", {}, t.name), h("div", { class: "mute" }, t.about)),
+          h("button", { onclick: () => { const doc = structuredClone(t.doc); doc.nodes.forEach(n => { if (tg && "channel" in n.cfg && !n.cfg.channel) n.cfg.channel = tg; }); openFlow(body, { name: t.name, enabled: false, version: 0, doc }, showAutomations); } }, "Use template"))));
+      tplBox.hidden = false;
+    } catch (e) { tplBox.replaceChildren(h("div", { class: "err" }, e.message)); tplBox.hidden = false; }
+  };
   async function load() {
     let fl; try { fl = await api("api/flows"); } catch (e) { body.replaceChildren(errBox(e)); return; }
     const err = h("div", { class: "err" });
@@ -42,7 +61,7 @@ async function showAutomations() {
       const doc = structuredClone(f.doc), post = confirm => api("api/flows", { name: name.slice(0, 60), doc, enabled: false, version: 0, confirm });
       try { try { await post(false); } catch (e) { if (!/risky/.test(e.message) || !confirm("RISKY: this flow runs a script that can stop services, delete files or restart machines. Copy it anyway (the copy starts turned off)?")) throw e; await post(true); } load(); } catch (e) { err.textContent = e.message; }
     };
-    body.replaceChildren(pageHead("automations", "Automations", h("button", { class: "primary", onclick: () => openFlow(body, null, showAutomations) }, "New flow")), err,
+    body.replaceChildren(pageHead("automations", "Automations", h("button", { onclick: showTpl }, "Templates"), " ", h("button", { class: "primary", onclick: () => openFlow(body, null, showAutomations) }, "New flow")), err, tplBox,
       ...fl.map(f => h("div", { class: "card", style: "margin-bottom:12px" },
         h("div", { class: "row", style: "justify-content:space-between" },
           h("span", {}, h("strong", {}, f.name), " ", h("span", { class: "pill " + (f.enabled ? "ok" : "") }, f.enabled ? "on" : "off"),
@@ -59,11 +78,11 @@ async function showAutomations() {
 
 async function openFlow(host, f, back) {
   clearInterval(timer);
-  let scripts, ms, groups, chans;
-  try { [scripts, ms, groups, chans] = await Promise.all([api("api/scripts"), getMachines(), api("api/groups"), api("api/channels").then(c => c.channels)]); } catch (e) { host.replaceChildren(errBox(e)); return; }
+  let scripts, ms, groups, chans, pves, lib;
+  try { [scripts, ms, groups, chans, pves, lib] = await Promise.all([api("api/scripts"), getMachines(), api("api/groups"), api("api/channels").then(c => c.channels), api("api/hypervisors").then(l => l.filter(x => x.type === "proxmox")).catch(() => []), api("api/community/scripts").then(x => x.scripts).catch(() => [])]); } catch (e) { host.replaceChildren(errBox(e)); return; }
   const E = { id: f && f.id, version: f ? f.version : 0, name: f ? f.name : "New flow", enabled: f ? f.enabled : false,
     nodes: f ? structuredClone(f.doc.nodes) : [{ id: "n1", type: "trigger.manual", x: 60, y: 60, cfg: {} }], edges: f ? structuredClone(f.doc.edges) : [],
-    sel: null, multi: new Set(), undo: [], redo: [], mode: "select", dirty: !f, view: { x: 30, y: 30, k: 1 }, res: null, runState: "" };
+    sel: null, multi: new Set(), undo: [], redo: [], mode: "select", dirty: !f || !f.id, view: { x: 30, y: 30, k: 1 }, res: null, runState: "" };
   let drag = null, wireTmp = null;
   const byId = id => E.nodes.find(n => n.id === id);
   const status = h("span", { class: "mute" }), err = h("div", { class: "err" });
@@ -102,14 +121,20 @@ async function openFlow(host, f, back) {
       case "trigger.schedule": return fwhen(c);
       case "trigger.manual": return "Run now button";
       case "action.script": { const s = scripts.find(x => x.id === c.script); return (s ? s.name : "(pick a script)") + ` on ${(c.targets || []).length}`; }
+      case "action.community": { const x = lib.find(y => y.s === c.slug), p = pves.find(y => y.id === c.host); return (x ? x.n : "(pick a script)") + " on " + (p ? p.name : "(pick a Proxmox host)"); }
       case "action.telegram": return c.text || "(write a message)";
       case "action.wait": return `${c.seconds} seconds`;
       case "trigger.machine": return `${(c.targets || []).length} machine(s): ${c.event}`;
+      case "trigger.disk": return `over ${c.pct}% on ${(c.targets || []).length} machine(s)`;
+      case "trigger.alert": return c.kind ? c.kind + " alert" : "any alert";
+      case "trigger.agent": return "a new agent enrols";
+      case "trigger.webhook": return "secret link";
       case "trigger.service": return `${c.name || "(name)"}: ${c.event}`;
       case "action.service": return `${c.op === "startup" ? "startup " + c.mode : c.op} ${c.name || "(name)"}`;
       case "action.power": return `${c.op} on ${(c.targets || []).length}${c.confirmed ? "" : " (not confirmed)"}`;
       case "action.wake": return c.mac || "(MAC address)";
       case "action.updates": return `${c.op.replace("_", " ")} on ${(c.targets || []).length}`;
+      case "logic.approval": return `waits up to ${c.minutes} min${(chans.find(x => x.id === c.channel) || {}).name ? " on " + chans.find(x => x.id === c.channel).name : " (pick a channel)"}`;
       case "logic.machine": return c.machine ? `${(ms.find(m => m.id === c.machine) || {}).name}: ${c.test}` : "(pick a machine)";
       case "logic.condition": return c.node ? `${c.node}: ${({ ok: "worked", failed: "failed", exit_is: "exit is " + c.value, exit_not: "exit is not " + c.value, contains: "output has " + c.value })[c.test] || ""}` : "(pick a step)";
     }
@@ -296,6 +321,7 @@ async function openFlow(host, f, back) {
   };
   const svcName = (c, kids) => kids.push(...field("Kind", sel([["service", "Windows service / systemd unit"], ["docker", "Docker container"]], c.kind, v => c.kind = v)), ...field("Name (the service, unit or container name)", inp(c.name, v => c.name = v)));
   const isDanger = n => (n.type === "action.power" && ["reboot", "shutdown"].includes(n.cfg.op)) || (n.type === "action.service" && n.cfg.op === "startup" && n.cfg.mode === "disabled");
+  const isDestr = n => n.type === "action.power" || n.type === "action.compose" || n.type === "action.community" || (n.type === "action.service" && (["stop", "restart"].includes(n.cfg.op) || isDanger(n))) || (n.type === "action.updates" && ["install_all", "install_security"].includes(n.cfg.op)); // mirrors destructive() on the server
   const dangerText = n => n.type === "action.power" ? `${n.cfg.op === "reboot" ? "REBOOT" : "SHUT DOWN"} the chosen machines when this flow runs, with no one asking first.` : "DISABLE the service on the chosen machines when this flow runs.";
   function drawSide() {
     const s = E.sel;
@@ -311,12 +337,23 @@ async function openFlow(host, f, back) {
     else if (n.type === "action.script") {
       kids.push(field("Script", sel(scripts.map(x => [x.id, x.name + (x.risky ? " (risky)" : "")]), c.script, v => c.script = v)), field("Value, if the script asks for one", inp(c.param, v => c.param = v)));
       kids.push(...targetBoxes(c));
+    } else if (n.type === "action.community") {
+      kids.push(...field("Proxmox host (save its SSH login on Hosts, Proxmox, Community Scripts first)", sel([["", "(pick)"], ...pves.map(x => [x.id, x.name])], c.host, v => c.host = v)),
+        ...field("Script (from the Proxmox VE Community Scripts library)", sel([["", "(pick)"], ...lib.map(x => [x.s, x.n + " (" + x.t + ")"])], c.slug, v => c.slug = v)),
+        h("p", { class: "mute" }, "Third-party code that runs as root on the host, unattended, with the script's defaults. Every run is in the audit log. Put an Ask first step before it."));
     } else if (n.type === "action.telegram") {
       const t = h("textarea", { rows: 3 }); t.value = c.text; t.onchange = () => { snap(); c.text = t.value; drawCanvas(); };
       kids.push(field("Message (use {n2.exit} for a step's exit code, {machines}, {flow}, {event} from a machine or service trigger)", t), field("Send to", chanPicker(c)));
     } else if (n.type === "action.wait") kids.push(field("Seconds (1 to 86400)", inp(c.seconds, v => c.seconds = v, "number")));
     else if (n.type === "trigger.machine") kids.push(...field("Fires when", sel([["offline", "it goes offline"], ["online", "it comes online"], ["booted", "it has booted (new boot time)"], ["reboot_pending", "it needs a restart"]], c.event, v => c.event = v)), ...targetBoxes(c));
-    else if (n.type === "trigger.service") {
+    else if (n.type === "trigger.disk") kids.push(...field("Fires when a disk is over (%)", inp(c.pct, v => c.pct = v, "number")), ...targetBoxes(c));
+    else if (n.type === "trigger.alert") kids.push(...field("Fires when", sel([["", "any alert"], ["offline", "a machine is offline"], ["disk", "a disk is full"], ["rollback", "an agent update was rolled back"], ["outofdate", "an agent is out of date"]], c.kind, v => c.kind = v)), h("p", { class: "mute" }, "Alerts raised by flows themselves never start a flow."));
+    else if (n.type === "trigger.agent") kids.push(h("p", { class: "mute" }, "Fires once for each new machine that enrols after the flow is turned on."));
+    else if (n.type === "trigger.webhook") {
+      const out = h("p", { class: "mute" }, "Save the flow and turn it on first. The link is shown once; making a new one replaces the old. Up to 10 calls a minute, POST only.");
+      const call = async op => { if (!E.id || E.dirty) return say("Save the flow first.", true); try { const r = await api(`api/flows/${E.id}/webhook/${n.id}${op ? "?op=revoke" : ""}`, {}); out.textContent = op ? "Link revoked." : "Your link (copy it now, it is not shown again): " + location.origin + r.path; } catch (e) { say(e.message, true); } };
+      kids.push(out, tbtn("webhook", "Make a new link", () => call(""), "Make a new secret link"), tbtn("delete", "Revoke the link", () => call("revoke"), "Stop the link working"));
+    } else if (n.type === "trigger.service") {
       svcName(c, kids);
       kids.push(...field("Fires when", sel([["stopped", "it stops"], ["started", "it starts"], ["failed", "it fails"], ["flapping", "it keeps changing (3 times in 30 minutes)"]], c.event, v => c.event = v)),
         ...field("Check every (minutes, 1 to 60)", inp(c.every, v => c.every = v, "number")), ...targetBoxes(c));
@@ -331,16 +368,26 @@ async function openFlow(host, f, back) {
       kids.push(...field("Do", sel([["check", "Check for updates"], ["install_security", "Install security updates"], ["install_all", "Install all updates"], ["docker_pull", "Pull the newest Docker image of a container"]], c.op, v => c.op = v)));
       if (c.op === "docker_pull") kids.push(...field("Container name", inp(c.name, v => c.name = v)));
       kids.push(...targetBoxes(c));
+    } else if (n.type === "action.compose") {
+      const t = h("textarea", { rows: 6, placeholder: "Paste a Compose file here to use it instead of the template. Do not put passwords in it." }); t.value = c.compose; t.onchange = () => { snap(); c.compose = t.value; };
+      kids.push(...field("Stack template (used when nothing is pasted)", sel([["uptime-kuma", "Uptime Kuma"], ["pihole", "Pi-hole"], ["jellyfin", "Jellyfin"], ["home-assistant", "Home Assistant"]], c.template, v => c.template = v)), field("Or your own Compose file", t),
+        ...field("Stack name (lowercase letters, digits, - _)", inp(c.name, v => c.name = v)), ...field("Health check link (optional, like http://localhost:3001; empty = every container running)", inp(c.health, v => c.health = v)),
+        ...field("Wait for healthy (seconds, 10 to 600)", inp(c.wait, v => c.wait = v, "number")), h("p", { class: "mute" }, "Linux machines with Docker Compose. If the check fails the previous version is put back (a first deploy is stopped). Put an Ask first step before it."), ...targetBoxes(c));
     } else if (n.type === "logic.machine") {
       kids.push(...field("Machine", sel([["", "(pick)"], ...ms.map(m => [m.id, m.name])], c.machine, v => c.machine = v)),
         ...field("Test", sel([["online", "is online"], ["offline", "is offline"], ["reboot_pending", "needs a restart"], ["updates_over", "has more pending updates than"], ["uptime_over", "has been up more hours than"]], c.test, v => c.test = v)));
       if (/_over/.test(c.test)) kids.push(...field("Number", inp(c.value, v => c.value = v, "number")));
+    } else if (n.type === "logic.approval") {
+      kids.push(...field("Ask on (a Telegram channel)", sel([["", "(pick)"], ...chans.filter(x => x.type === "telegram").map(x => [x.id, x.name])], c.channel, v => c.channel = v)),
+        ...field("Message (optional)", inp(c.text, v => c.text = v)), ...field("Wait up to (minutes, 1 to 1440); no answer cancels the run", inp(c.minutes, v => c.minutes = v, "number")),
+        h("p", { class: "mute" }, "Put this before any Reboot, Service stop/restart or Install updates step. The message shows what comes next, with Approve and Deny buttons. Only the Tether chat can answer. Test runs never ask."));
     } else if (n.type === "logic.condition") {
       kids.push(field("Look at step", sel([["", "(pick)"], ...E.nodes.filter(x => x.id !== n.id).map(x => [x.id, NT[x.type].t + " (" + x.id + ")"])], c.node, v => c.node = v)),
         field("Test", sel([["ok", "it worked"], ["failed", "it failed"], ["exit_is", "exit code is"], ["exit_not", "exit code is not"], ["contains", "output contains"]], c.test, v => c.test = v)));
       if (/exit|contains/.test(c.test)) kids.push(field("Value", inp(c.value, v => c.value = v)));
     }
-    if (!n.type.startsWith("trigger.")) { const o = h("input", { type: "checkbox", style: "width:auto;display:inline" }); o.checked = !!c.disabled; o.onchange = toggleOff; kids.push(h("label", { style: "display:flex;gap:4px;align-items:center" }, o, "Switched off (skipped; the wire passes straight through)")); }
+    if (isDestr(n)) { const a = h("input", { type: "checkbox", style: "width:auto;display:inline" }); a.checked = !!c.noAsk; a.onchange = () => { snap(); c.noAsk = a.checked; drawCanvas(); }; kids.push(h("label", { style: "display:flex;gap:4px;align-items:center" }, a, "Run without asking (this step only, logged; you confirm on Save)")); }
+    if (!n.type.startsWith("trigger.")) { const o =h("input", { type: "checkbox", style: "width:auto;display:inline" }); o.checked = !!c.disabled; o.onchange = toggleOff; kids.push(h("label", { style: "display:flex;gap:4px;align-items:center" }, o, "Switched off (skipped; the wire passes straight through)")); }
     kids.push(h("div", { class: "fl-acts" }, tbtn("delete", "Delete step", removeSel), n.type.startsWith("trigger.") ? null : tbtn("delete-keep-wire", "Delete, keep the wire", removeKeep)));
     form.replaceChildren(...kids.flat()); drawRes();
   }
@@ -348,7 +395,8 @@ async function openFlow(host, f, back) {
     const r = E.sel && E.sel.t === "n" && E.res && E.res[E.sel.id];
     resBox.replaceChildren(...(r ? [h("hr"), h("strong", {}, "Result: " + r.state), h("div", {}, r.out.text || ""),
       ...(r.out.machines || []).map(m => h("div", { class: "mute" }, `${m.name}: ${m.state}${m.state === "running" || m.state === "would run" ? "" : ", exit " + m.exit}${m.detail ? " (" + m.detail + ")" : ""}`)),
-      r.out.stdout ? h("pre", { class: "fl-out" }, r.out.stdout) : null] : []));
+      r.out.stdout ? h("pre", { class: "fl-out" }, r.out.stdout) : null,
+      r.state === "waiting" && r.out.ref ? h("div", { class: "fl-acts" }, ...[["approve", "Approve"], ["deny", "Deny"]].map(([a, t]) => h("button", { onclick: guard(async () => { await api(`api/flow-runs/${E.run}/answer`, { node: E.sel.id, answer: a }); follow(E.run); }) }, t))) : null] : []));
   }
 
   // ---- saving, running, history
@@ -359,7 +407,9 @@ async function openFlow(host, f, back) {
       if (!confirm(`CONFIRM: this step will ${dangerText(n)}\n\nSave it anyway?`)) return false;
       n.cfg.confirmed = true;
     }
-    const r = await api("api/flows", { id: E.id, name: E.name, doc: { nodes: E.nodes, edges: E.edges }, enabled: E.enabled, version: E.version, confirm: risky });
+    const noAsk = E.nodes.some(n => isDestr(n) && n.cfg.noAsk);
+    if (noAsk && !confirm("CONFIRM: a step is set to run WITHOUT asking you first (no Ask first step). It will act on its machines every time this flow runs, and the choice is logged.\n\nSave it anyway?")) return false;
+    const r = await api("api/flows", { id: E.id, name: E.name, doc: { nodes: E.nodes, edges: E.edges }, enabled: E.enabled, version: E.version, confirm: risky || noAsk });
     E.id = r.id; E.version = r.version; E.dirty = false; return true;
   }
   const guard = fn => async () => { say(""); try { await fn(); } catch (e) { say(e.message, true); } };
@@ -373,7 +423,7 @@ async function openFlow(host, f, back) {
     clearInterval(timer);
     const tick = async () => {
       try {
-        const r = await api("api/flow-runs/" + run); E.res = r.nodes; E.runState = r.state;
+        const r = await api("api/flow-runs/" + run); E.res = r.nodes; E.runState = r.state; E.run = run;
         say(`${r.test ? "Test run" : "Run"}: ${r.state}`); if (!drag) drawCanvas(); drawRes();
         if (r.state !== "running" && r.state !== "waiting") { clearInterval(timer); loadHist(); }
       } catch (e) { clearInterval(timer); say(e.message, true); }

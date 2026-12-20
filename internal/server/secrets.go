@@ -146,6 +146,7 @@ func (s *Server) handleSaveCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Name = strings.ToLower(strings.TrimSpace(in.Name))
+	s.db.QueryRow(`SELECT id FROM machines WHERE name=? AND revoked=0`, in.Machine).Scan(&in.Machine) // agents may pass the machine name; no match leaves it as given
 	mname, ok := s.machineOrGlobal(in.Machine)
 	switch {
 	case !ok:

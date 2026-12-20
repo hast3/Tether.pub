@@ -3,9 +3,13 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+
+	"github.com/hast3/tether/internal/proto"
 )
 
 // Flow nodes for machines (slice 2): services, power, wake-on-LAN, updates, and triggers/conditions from machine state.
@@ -75,6 +79,8 @@ func (s *Server) validateMachineNode(n flowNode) string {
 		}
 	}
 	switch n.Type {
+	case "action.compose":
+		return validateCompose(c)
 	case "action.service":
 		if !inList(cfgStr(c, "op"), "start", "stop", "restart", "startup") ||
 			(cfgStr(c, "op") == "startup" && !inList(cfgStr(c, "mode"), "automatic", "delayed", "manual", "disabled")) {
@@ -132,6 +138,12 @@ func (s *Server) machineCmd(typ string, c map[string]any, mid, osn string) (cmd 
 	win, name := strings.EqualFold(osn, "windows"), cfgStr(c, "name")
 	op, mode := cfgStr(c, "op"), cfgStr(c, "mode")
 	switch typ {
+	case "action.compose":
+		if win {
+			return "", 0, "Deploy stack works on Linux machines only for now"
+		}
+		cmd, timeout = composeCmd(c)
+		return cmd, timeout, ""
 	case "action.service":
 		timeout = 120
 		if cfgStr(c, "kind") == "docker" {
@@ -214,7 +226,7 @@ func (s *Server) startMachineAction(f flowRow, n flowNode, dry bool) *nodeRun {
 		}
 		return failNode("no machines (the group is empty or gone)")
 	}
-	label := strings.TrimPrefix(n.Type, "action.") + " " + cfgStr(c, "op")
+	label := strings.TrimSpace(strings.TrimPrefix(n.Type, "action.") + " " + cfgStr(c, "op"))
 	run := &nodeRun{State: "running", Started: now()}
 	for _, mid := range targets {
 		name := s.machineName(mid)
@@ -369,6 +381,9 @@ func (s *Server) pollFlowTriggers() {
 			continue
 		}
 		for _, n := range d.Nodes {
+			if inList(n.Type, "trigger.disk", "trigger.alert", "trigger.agent") {
+				s.pollEventTrigger(f, n)
+			}
 			if n.Type != "trigger.machine" && n.Type != "trigger.service" {
 				continue
 			}
@@ -473,4 +488,182 @@ func (s *Server) serviceSeen(f flowRow, n flowNode, mid, cur string) {
 		s.fireFlow(f, n.ID, fmt.Sprintf("%s on %s keeps changing (%d times in 30 minutes)", cfgStr(n.Cfg, "name"), name, len(times)))
 		s.stateSet(key, cur, "") // quiet until it changes 3 more times
 	}
+}
+
+// Event triggers for disks, alerts, new agents and webhooks. Each one only starts a run through fireFlow, so the
+// loop guard, the one-run-at-a-time rule and dispatch's safety checks apply to everything the flow then does.
+
+func init() {
+	for _, t := range []string{"trigger.disk", "trigger.alert", "trigger.agent", "trigger.webhook"} {
+		flowPorts[t] = []string{"next"}
+	}
+}
+
+func (s *Server) validateEventTrigger(n flowNode) string {
+	c := n.Cfg
+	switch n.Type {
+	case "trigger.disk":
+		if p := cfgInt(c, "pct"); p < 1 || p > 100 {
+			return "a Disk trigger needs a percentage from 1 to 100"
+		}
+		return s.targetsOK(c)
+	case "trigger.alert":
+		if k := cfgStr(c, "kind"); k != "" && !inList(k, "offline", "disk", "rollback", "outofdate") {
+			return "pick which alert starts the flow"
+		}
+	}
+	return ""
+}
+
+// pollEventTriggers handles the triggers that watch the whole server (alerts, new agents) and disks.
+func (s *Server) pollEventTrigger(f flowRow, n flowNode) {
+	key := "e|" + f.ID + "|" + n.ID
+	switch n.Type {
+	case "trigger.disk":
+		for _, mid := range s.expandTargets(cfgStrs(n.Cfg, "targets")) {
+			s.mu.Lock()
+			l := s.liveState[mid]
+			var disks []proto.Disk
+			if l != nil {
+				disks = append(disks, l.stats.Disks...)
+			}
+			s.mu.Unlock()
+			if l == nil {
+				continue
+			}
+			cur, worst := "under", ""
+			for _, d := range s.visibleDisks(mid, disks) {
+				if d.Total > 0 && int64(d.Used*100/d.Total) >= int64(cfgInt(n.Cfg, "pct")) {
+					cur, worst = "over", fmt.Sprintf("%s is %d%% full", d.Mount, d.Used*100/d.Total)
+					break
+				}
+			}
+			prev, _, seen := s.stateGet(key + "|" + mid)
+			s.stateSet(key+"|"+mid, cur, "")
+			if seen && prev == "under" && cur == "over" {
+				s.fireFlow(f, n.ID, s.machineName(mid)+": "+worst)
+			}
+		}
+	case "trigger.alert":
+		var max int64
+		s.db.QueryRow(`SELECT COALESCE(MAX(id),0) FROM alert_log`).Scan(&max)
+		prev, _, seen := s.stateGet(key)
+		s.stateSet(key, strconv.FormatInt(max, 10), "")
+		if !seen {
+			return
+		}
+		last, _ := strconv.ParseInt(prev, 10, 64)
+		rows, err := s.db.Query(`SELECT kind,msg FROM alert_log WHERE id>? AND id<=? ORDER BY id`, last, max)
+		for err == nil && rows.Next() {
+			var kind, msg string
+			rows.Scan(&kind, &msg)
+			// a flow's own failures (flow:, flowguard:) never start flows, and recoveries are not alerts
+			if strings.HasPrefix(kind, "flow") || strings.Contains(msg, " recovered - ") || (cfgStr(n.Cfg, "kind") != "" && kind != cfgStr(n.Cfg, "kind")) {
+				continue
+			}
+			rows.Close()
+			s.fireFlow(f, n.ID, msg)
+			return
+		}
+		if rows != nil {
+			rows.Close()
+		}
+	case "trigger.agent":
+		var max int64
+		s.db.QueryRow(`SELECT COALESCE(MAX(rowid),0) FROM machines`).Scan(&max)
+		prev, _, seen := s.stateGet(key)
+		s.stateSet(key, strconv.FormatInt(max, 10), "")
+		if !seen {
+			return
+		}
+		last, _ := strconv.ParseInt(prev, 10, 64)
+		var name string
+		if s.db.QueryRow(`SELECT name FROM machines WHERE rowid>? AND revoked=0 ORDER BY rowid LIMIT 1`, last).Scan(&name) == nil {
+			s.fireFlow(f, n.ID, "new agent "+name)
+		}
+	}
+}
+
+var hookCalls = struct {
+	sync.Mutex
+	at map[string][]int64
+}{at: map[string][]int64{}}
+
+// hookAllowed: 10 calls a minute per webhook.
+func hookAllowed(hash string) bool {
+	hookCalls.Lock()
+	defer hookCalls.Unlock()
+	var keep []int64
+	for _, t := range hookCalls.at[hash] {
+		if t > now()-60 {
+			keep = append(keep, t)
+		}
+	}
+	ok := len(keep) < 10
+	if ok {
+		keep = append(keep, now())
+	}
+	hookCalls.at[hash] = keep
+	return ok
+}
+
+// handleHook is the public webhook door: a long random token in the URL, only its hash is stored, nothing echoed back.
+func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
+	ip, h := clientIP(r), hashToken(r.PathValue("token"))
+	if s.locked("hook:" + ip) {
+		http.Error(w, "too many attempts", http.StatusTooManyRequests)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	ref, _, ok := s.stateGet("whh|" + h)
+	parts := strings.SplitN(ref, "|", 2)
+	if !ok || len(parts) != 2 {
+		s.fail("hook:" + ip)
+		http.Error(w, "not found", 404)
+		return
+	}
+	if !hookAllowed(h) {
+		http.Error(w, "too many calls", http.StatusTooManyRequests)
+		return
+	}
+	f, fok := s.loadFlow(parts[0])
+	if !fok || !f.Enabled || !strings.Contains(f.Doc, `"trigger.webhook"`) {
+		http.Error(w, "not found", 404)
+		return
+	}
+	var d flowDoc
+	json.Unmarshal([]byte(f.Doc), &d)
+	for _, n := range d.Nodes {
+		if n.ID == parts[1] && n.Type == "trigger.webhook" {
+			s.fireFlow(f, n.ID, "webhook")
+			writeJSON(w, 200, map[string]bool{"ok": true})
+			return
+		}
+	}
+	http.Error(w, "not found", 404)
+}
+
+// handleHookToken makes (or replaces) the webhook token of one trigger node; DELETE-style revoke is op=revoke.
+func (s *Server) handleHookToken(w http.ResponseWriter, r *http.Request) {
+	f, ok := s.loadFlow(r.PathValue("id"))
+	node := r.PathValue("node")
+	if !ok || !flowIDRe.MatchString(node) || !strings.Contains(f.Doc, `"trigger.webhook"`) {
+		http.Error(w, "not found", 404)
+		return
+	}
+	k := "wh|" + f.ID + "|" + node
+	if old, _, had := s.stateGet(k); had && old != "" {
+		s.db.Exec(`DELETE FROM flow_state WHERE key=?`, "whh|"+old)
+	}
+	if r.URL.Query().Get("op") == "revoke" {
+		s.db.Exec(`DELETE FROM flow_state WHERE key=?`, k)
+		s.audit(user(r), "flow.webhook.revoke", f.Name, clientIP(r))
+		writeJSON(w, 200, map[string]bool{"ok": true})
+		return
+	}
+	tok := randToken(24)
+	s.stateSet(k, hashToken(tok), "")
+	s.stateSet("whh|"+hashToken(tok), f.ID+"|"+node, "")
+	s.audit(user(r), "flow.webhook.new", f.Name, clientIP(r))
+	writeJSON(w, 200, map[string]string{"path": "/api/hook/" + tok}) // shown once; only the hash is kept
 }

@@ -47,6 +47,7 @@ func openDB(path string) (*sql.DB, error) {
 		return db, err
 	}
 	db.Exec(`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'`) // 'viewer' = read-only login
+	db.Exec(`ALTER TABLE commands ADD COLUMN script TEXT NOT NULL DEFAULT ''`) // which saved script made this command (run history)
 	db.Exec(`ALTER TABLE machines ADD COLUMN rustdesk_id TEXT NOT NULL DEFAULT ''`) // fails harmlessly once the column exists
 	db.Exec(`ALTER TABLE machines ADD COLUMN rd_state TEXT NOT NULL DEFAULT ''`)
 	db.Exec(`ALTER TABLE machines ADD COLUMN rd_detail TEXT NOT NULL DEFAULT ''`)
@@ -74,7 +75,7 @@ func openDB(path string) (*sql.DB, error) {
 	if _, err = db.Exec(schemaPatches); err != nil {
 		return db, err
 	}
-	if _, err = db.Exec(schemaFlows + schemaFlowState); err != nil {
+	if _, err = db.Exec(schemaFlows + schemaFlowState + schemaFlowApprovals); err != nil {
 		return db, err
 	}
 	if _, err = db.Exec(schemaUpdWin); err != nil {
@@ -92,6 +93,7 @@ func openDB(path string) (*sql.DB, error) {
 	db.Exec(`ALTER TABLE machines ADD COLUMN kind_set TEXT NOT NULL DEFAULT ''`) // the admin's own choice; wins over detection
 	db.Exec(`ALTER TABLE machines ADD COLUMN roles TEXT`) // NULL = never set (gets the seed below); "" = cleared on purpose
 	// Batch enrol tokens: how many machines may use one token, a label, and revoke.
+	db.Exec(`ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT ''`) // "" = run commands; "enroll" = create enroll tokens only
 	db.Exec(`ALTER TABLE enroll_tokens ADD COLUMN max_uses INTEGER NOT NULL DEFAULT 1`)
 	db.Exec(`ALTER TABLE enroll_tokens ADD COLUMN uses INTEGER NOT NULL DEFAULT 0`)
 	db.Exec(`ALTER TABLE enroll_tokens ADD COLUMN label TEXT NOT NULL DEFAULT ''`)

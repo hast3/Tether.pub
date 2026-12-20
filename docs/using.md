@@ -26,6 +26,8 @@ Each machine has a type (laptop, tablet, desktop, VM, server) shown as an icon. 
 ## Patching
 A machine's **Patching** tab lists waiting updates (checked every 6 hours, or **Check now**), with security updates marked. **Install security** or **Install all** installs them. Linux: apt, dnf, yum, zypper and pacman. Windows: Windows Update. Machines named under Settings, "Never run commands on these machines", are never patched from Tether. **Ignore update warnings** on the tab silences a machine you never plan to update.
 
+To update every machine at once, open **Maintain > Updates** and press **Update all machines**: pick **Security updates only** or **All updates**, check the list, then **Install on N machines**. Nothing restarts; restart is a separate button.
+
 ## Read-only viewer login
 For someone who may look but not touch: they can open every page but cannot run commands, patch, power, change settings, or see credentials, tokens or command output. Create or reset it on the server:
 
@@ -34,7 +36,7 @@ For someone who may look but not touch: they can open every page but cannot run 
 It prints the viewer's password and a two-step sign-in key to add to their authenticator app.
 
 ## Hypervisors and VM icons
-The Hosts tab shows Proxmox, ESXi and Hyper-V hosts and their VMs, read-only ([hypervisors.md](hypervisors.md)). On ESXi only, an extra `tether-ops` login adds restart, power, snapshot, memory and disk actions, also as small icons on the matching machine card. Proxmox and Hyper-V have no VM actions yet.
+The Hosts tab shows Proxmox, ESXi, Hyper-V and KVM (libvirt) hosts and their VMs, read-only ([hypervisors.md](hypervisors.md)), with tabs per host type (for example Health, Storage, Networks, Task log, Community Scripts). On all four types an optional second login ("Turn on VM actions") adds power, snapshot and edit actions, also as small icons on the matching machine card on ESXi and Proxmox. Each action asks for the VM's typed name and is logged. What each login can and cannot do: [hypervisor-privileges.md](hypervisor-privileges.md).
 
 ## Automations
 Automations are flows: open one to get a canvas. Add steps from the list on the left (Triggers, Actions, Logic: Schedule, Manual button, Run script, Notify, Wait, If, and steps for services, Docker containers and machine power), drag from a step's dot to the next to wire them, Save. **Notify** sends to one channel, several, or all. **Test** shows scripts as "would run" and sends notifications marked [TEST]; **Run now** really runs. Every script still goes through the normal run path (never-run list, rate limit, audit). A flow that starts itself more than 5 times an hour turns itself off and alerts.

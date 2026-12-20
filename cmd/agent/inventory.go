@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 
 	"github.com/hast3/tether/internal/proto"
@@ -36,9 +37,37 @@ func inventory() *proto.Inventory {
 }
 
 // virtName is the VM platform this machine runs on as a guest, "" when physical or unknown.
-func virtName() string {
-	if h, err := host.Info(); err == nil && h.VirtualizationRole == "guest" {
+// gopsutil often says nothing (Windows, Proxmox/QEMU Linux), so the maker and model from the BIOS decide too.
+var virtName = sync.OnceValue(func() string {
+	if h, err := host.Info(); err == nil && h.VirtualizationRole == "guest" && h.VirtualizationSystem != "" {
 		return h.VirtualizationSystem
+	}
+	var vendor, product string
+	switch runtime.GOOS {
+	case "windows":
+		out := strings.SplitN(strings.TrimSpace(psOut(`$c=Get-CimInstance Win32_ComputerSystem; "$($c.Manufacturer)|$($c.Model)"`)), "|", 2)
+		if len(out) == 2 {
+			vendor, product = out[0], out[1]
+		}
+	case "linux":
+		v, _ := os.ReadFile("/sys/class/dmi/id/sys_vendor")
+		p, _ := os.ReadFile("/sys/class/dmi/id/product_name")
+		vendor, product = string(v), string(p)
+	}
+	return vmFromIDs(vendor, product)
+})
+
+// vmFromIDs names the hypervisor from the BIOS maker and model, "" for real hardware (never a guess).
+func vmFromIDs(vendor, product string) string {
+	s := strings.ToLower(vendor + " " + product)
+	for _, k := range []struct{ sub, name string }{
+		{"vmware", "vmware"}, {"virtualbox", "virtualbox"}, {"innotek", "virtualbox"}, {"qemu", "kvm"}, {"kvm", "kvm"},
+		{"bochs", "kvm"}, {"xen", "xen"}, {"parallels", "parallels"}, {"amazon ec2", "aws"}, {"google compute engine", "gcp"},
+		{"virtual machine", "hyperv"}, // Microsoft Corporation / Virtual Machine
+	} {
+		if strings.Contains(s, k.sub) {
+			return k.name
+		}
 	}
 	return ""
 }

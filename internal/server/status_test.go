@@ -85,6 +85,12 @@ func TestSameHost(t *testing.T) {
 	}
 }
 
+func TestAddressedTo(t *testing.T) {
+	if !addressedTo("192.0.2.10:8080", "192.0.2.10") || addressedTo("tether.example.org", "192.0.2.10") || addressedTo("192.0.2.5:8080", "192.0.2.10") {
+		t.Fatal("addressedTo wrong")
+	}
+}
+
 func TestClientIPBehindProxy(t *testing.T) {
 	trustedProxies = parseProxies("192.0.2.5")
 	defer func() { trustedProxies = nil }()

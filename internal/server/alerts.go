@@ -236,11 +236,53 @@ func (s *Server) raise(machine, name string, c cond, t int64) {
 		f = 1
 	}
 	s.db.Exec(`INSERT INTO alert_state(machine,kind,firing,since) VALUES(?,?,?,?) ON CONFLICT(machine,kind) DO UPDATE SET firing=excluded.firing,since=excluded.since,ack=0`, machine, c.Kind, f, t)
+	if s.muteHit(machine, c.Kind, c.Firing, t) { // muted: state still tracked, but no message and no log row (flow "alert" triggers read the log)
+		return
+	}
 	msg := fmt.Sprintf("Tether: %s - %s (%s)", name, c.Label, c.Detail)
 	if !c.Firing {
 		msg = fmt.Sprintf("Tether: %s recovered - %s (%s)", name, c.Label, c.Detail)
 	}
 	s.db.Exec(`INSERT INTO alert_log(ts,machine,kind,msg,sent) VALUES(?,?,?,?,?)`, t, machine, c.Kind, msg, s.notifyKind(machine, c.Kind, msg))
+}
+
+// muteHit: is this alert muted right now? Spent mutes are removed here: a timed one once its time is up, an "until it
+// recovers" one at the recovery itself (that recovery message is muted too).
+func (s *Server) muteHit(machine, kind string, firing bool, t int64) bool {
+	var until int64
+	if s.db.QueryRow(`SELECT until FROM alert_mute WHERE machine=? AND kind=?`, machine, kind).Scan(&until) != nil {
+		return false
+	}
+	if (until > 0 && t >= until) || (until == 0 && !firing) {
+		s.db.Exec(`DELETE FROM alert_mute WHERE machine=? AND kind=?`, machine, kind)
+		return until == 0
+	}
+	return true
+}
+
+// muteSQL is true for a row of alert_state (alias a) that is muted at the time given as the one placeholder.
+const muteSQL = `EXISTS(SELECT 1 FROM alert_mute mu WHERE mu.machine=a.machine AND mu.kind=a.kind AND (mu.until=0 OR mu.until>?))`
+
+// handleAlertMute mutes one firing alert for 1 hour, 1 day or until it recovers, or lifts the mute. Muting also stops Telegram and flow triggers.
+func (s *Server) handleAlertMute(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Machine, Kind, For string } // For: "1h", "1d", "back", or "off" to unmute
+	if !readJSON(r, &in) || !inList(in.For, "1h", "1d", "back", "off") {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	var n int
+	if s.db.QueryRow(`SELECT COUNT(*) FROM alert_state WHERE machine=? AND kind=? AND firing=1`, in.Machine, in.Kind).Scan(&n); n == 0 && in.For != "off" {
+		http.Error(w, "that alert is not firing", 404)
+		return
+	}
+	until := map[string]int64{"1h": now() + 3600, "1d": now() + 86400, "back": 0}[in.For]
+	if in.For == "off" {
+		s.db.Exec(`DELETE FROM alert_mute WHERE machine=? AND kind=?`, in.Machine, in.Kind)
+	} else {
+		s.db.Exec(`INSERT INTO alert_mute(machine,kind,until) VALUES(?,?,?) ON CONFLICT(machine,kind) DO UPDATE SET until=excluded.until`, in.Machine, in.Kind, until)
+	}
+	s.audit(user(r), "alert.mute", fmt.Sprintf("%s %s %s", in.Machine, in.Kind, in.For), clientIP(r))
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 // tokenConditions: a batch install token that is 80% used or more (until it expires or is revoked).
@@ -285,14 +327,15 @@ func versionBefore(a, b string) bool {
 // handleAllAlerts: everything firing now across all machines, and the latest messages, for the Alerts page.
 func (s *Server) handleAllAlerts(w http.ResponseWriter, r *http.Request) {
 	firing, logs := []map[string]any{}, []map[string]any{}
-	rows, _ := s.db.Query(`SELECT a.machine,a.kind,a.ack=a.since,COALESCE(m.name,(SELECT name FROM storages WHERE 'st:'||id=a.machine),(SELECT name FROM networks WHERE 'nw:'||id=a.machine),'Tether'),a.since,COALESCE((SELECT msg FROM alert_log l WHERE l.machine=a.machine AND l.kind=a.kind ORDER BY l.id DESC LIMIT 1),a.kind)
-		FROM alert_state a LEFT JOIN machines m ON m.id=a.machine WHERE a.firing=1 AND (a.machine='global' OR a.machine LIKE 'st:%' OR a.machine LIKE 'nw:%' OR m.revoked=0) ORDER BY a.since DESC`)
+	rows, _ := s.db.Query(`SELECT a.machine,a.kind,a.ack=a.since,COALESCE(m.name,(SELECT name FROM storages WHERE 'st:'||id=a.machine),(SELECT name FROM networks WHERE 'nw:'||id=a.machine),'Tether'),a.since,COALESCE((SELECT msg FROM alert_log l WHERE l.machine=a.machine AND l.kind=a.kind ORDER BY l.id DESC LIMIT 1),a.kind),
+		COALESCE((SELECT CASE WHEN mu.until=0 THEN -1 ELSE mu.until END FROM alert_mute mu WHERE mu.machine=a.machine AND mu.kind=a.kind AND (mu.until=0 OR mu.until>?)),0)
+		FROM alert_state a LEFT JOIN machines m ON m.id=a.machine WHERE a.firing=1 AND (a.machine='global' OR a.machine LIKE 'st:%' OR a.machine LIKE 'nw:%' OR m.revoked=0) ORDER BY a.since DESC`, now())
 	for rows != nil && rows.Next() {
 		var mid, kind, name, msg string
-		var since int64
+		var since, mute int64
 		var dismissed bool
-		rows.Scan(&mid, &kind, &dismissed, &name, &since, &msg)
-		firing = append(firing, map[string]any{"machine": mid, "kind": kind, "dismissed": dismissed, "name": name, "since": since, "msg": msg})
+		rows.Scan(&mid, &kind, &dismissed, &name, &since, &msg, &mute)
+		firing = append(firing, map[string]any{"machine": mid, "kind": kind, "dismissed": dismissed, "name": name, "since": since, "msg": msg, "mute": mute}) // mute: 0 none, -1 until it recovers, else the unix time it ends
 	}
 	if rows != nil {
 		rows.Close()

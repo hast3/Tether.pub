@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -25,7 +26,7 @@ func svcFlow(t *testing.T, s *Server, nodes ...flowNode) flowRow {
 
 func TestMachineNodesNeedConfirmAndGoThroughDispatch(t *testing.T) {
 	s, _, tasks := flowFixture(t)
-	cfg := map[string]any{"op": "reboot", "targets": []any{"m1"}}
+	cfg := map[string]any{"op": "reboot", "targets": []any{"m1"}, "noAsk": true}
 	d := flowDoc{Nodes: []flowNode{{ID: "t", Type: "trigger.manual"}, {ID: "a", Type: "action.power", Cfg: cfg}}, Edges: []flowEdge{{"t", "next", "a"}}}
 	if bad, _ := s.validateFlow(d); !strings.Contains(bad, "confirm") {
 		t.Fatalf("reboot saved without a confirm: %q", bad)
@@ -48,7 +49,7 @@ func TestMachineNodesNeedConfirmAndGoThroughDispatch(t *testing.T) {
 		t.Fatal("bad MAC accepted")
 	}
 
-	f := svcFlow(t, s, flowNode{ID: "a", Type: "action.service", Cfg: map[string]any{"kind": "service", "name": "nginx", "op": "restart", "targets": []any{"m1"}}})
+	f := svcFlow(t, s, flowNode{ID: "a", Type: "action.service", Cfg: map[string]any{"kind": "service", "name": "nginx", "op": "restart", "targets": []any{"m1"}, "noAsk": true}})
 	run, _ := s.startFlowRun(f, "", "tester", true)
 	if *tasks != 0 || s.loadNodeRuns(run)["a"].Out.Machines[0].State != "would run" {
 		t.Fatal("Test run sent something")
@@ -126,4 +127,115 @@ func TestFlowsxNeverInsertCommandsDirectly(t *testing.T) {
 	if strings.Contains(string(b), "INTO commands") {
 		t.Fatal("flowsx.go must go through dispatch")
 	}
+}
+
+func runCount(s *Server) (n int) { s.db.QueryRow(`SELECT COUNT(*) FROM flow_runs`).Scan(&n); return }
+
+func TestDiskTriggerFiresOnlyWhenCrossingTheLimit(t *testing.T) {
+	s, _, _ := flowFixture(t)
+	tr := flowNode{ID: "d", Type: "trigger.disk", Cfg: map[string]any{"pct": float64(90), "targets": []any{"m1"}}}
+	f := evtFlow(t, s, tr)
+	if bad, _ := s.validateFlow(flowDoc{Nodes: []flowNode{{ID: "d", Type: "trigger.disk", Cfg: map[string]any{"pct": float64(0), "targets": []any{"m1"}}}}}); bad == "" {
+		t.Fatal("a 0% disk trigger was accepted")
+	}
+	set := func(used uint64) { s.liveState["m1"].stats.Disks = []proto.Disk{{Mount: "/", Used: used, Total: 100}} }
+	set(95) // already over when the flow is turned on: baseline only
+	s.pollEventTrigger(f, tr)
+	set(50)
+	s.pollEventTrigger(f, tr)
+	if runCount(s) != 0 {
+		t.Fatal("fired without crossing")
+	}
+	set(91)
+	s.pollEventTrigger(f, tr)
+	s.pollEventTrigger(f, tr)
+	if runCount(s) != 1 {
+		t.Fatalf("runs=%d", runCount(s))
+	}
+}
+
+func TestAlertAndNewAgentTriggers(t *testing.T) {
+	s, _, _ := flowFixture(t)
+	at := flowNode{ID: "a", Type: "trigger.alert", Cfg: map[string]any{"kind": "disk"}}
+	ag := flowNode{ID: "g", Type: "trigger.agent"}
+	f := evtFlow(t, s, at, ag)
+	s.pollEventTrigger(f, at)
+	s.pollEventTrigger(f, ag)
+	ins := func(kind, msg string) { s.db.Exec(`INSERT INTO alert_log(ts,machine,kind,msg,sent) VALUES(1,'m1',?,?,'')`, kind, msg) }
+	ins("offline", "Tether: pc-1 - offline")           // other kind
+	ins("flow:x", "Tether: flow failed")                // a flow's own failure must never loop
+	ins("disk", "Tether: pc-1 recovered - disk full") // recovery is not an alert
+	s.pollEventTrigger(f, at)
+	if runCount(s) != 0 {
+		t.Fatal("fired on the wrong alert")
+	}
+	ins("disk", "Tether: pc-1 - A disk is 90% full")
+	s.pollEventTrigger(f, at)
+	if runCount(s) != 1 {
+		t.Fatal("no run for the disk alert")
+	}
+	s.db.Exec(`UPDATE flow_runs SET state='ok'`)
+	s.db.Exec(`INSERT INTO machines(id,name,os,key_hash,created) VALUES('m2','new-box','linux','k',1)`)
+	s.pollEventTrigger(f, ag)
+	if runCount(s) != 2 {
+		t.Fatal("no run for the new agent")
+	}
+}
+
+func TestWebhookTokenIsHashedRevocableAndLimited(t *testing.T) {
+	s, _, _ := flowFixture(t)
+	f := evtFlow(t, s, flowNode{ID: "w", Type: "trigger.webhook"})
+	mk := func(op string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/api/flows/"+f.ID+"/webhook/w?op="+op, nil)
+		r.SetPathValue("id", f.ID)
+		r.SetPathValue("node", "w")
+		w := httptest.NewRecorder()
+		s.handleHookToken(w, r)
+		return w
+	}
+	call := func(tok string) int {
+		r := httptest.NewRequest("POST", "/api/hook/"+tok, nil)
+		r.SetPathValue("token", tok)
+		w := httptest.NewRecorder()
+		s.handleHook(w, r)
+		return w.Code
+	}
+	var out map[string]string
+	json.Unmarshal(mk("").Body.Bytes(), &out)
+	tok := strings.TrimPrefix(out["path"], "/api/hook/")
+	var raw int
+	s.db.QueryRow(`SELECT COUNT(*) FROM flow_state WHERE key LIKE '%'||?||'%' OR val LIKE '%'||?||'%'`, tok, tok).Scan(&raw)
+	if len(tok) < 30 || raw != 0 {
+		t.Fatalf("token too short or stored in the clear: %q %d", tok, raw)
+	}
+	if call("wrong") != 404 || call(tok) != 200 || runCount(s) != 1 {
+		t.Fatal("webhook did not start the flow")
+	}
+	s.db.Exec(`UPDATE flow_runs SET state='ok'`)
+	for i := 0; i < 9; i++ {
+		call(tok)
+	}
+	if call(tok) != 429 {
+		t.Fatal("no rate limit")
+	}
+	mk("revoke")
+	hookCalls.at = map[string][]int64{}
+	if call(tok) != 404 {
+		t.Fatal("revoked token still works")
+	}
+}
+
+// evtFlow saves an enabled flow with the given triggers, each wired to one Notify step.
+func evtFlow(t *testing.T, s *Server, trig ...flowNode) flowRow {
+	d := flowDoc{Nodes: append(trig, flowNode{ID: "n", Type: "action.telegram", Cfg: map[string]any{"text": "x"}})}
+	for _, n := range trig {
+		d.Edges = append(d.Edges, flowEdge{n.ID, "next", "n"})
+	}
+	if bad, _ := s.validateFlow(d); bad != "" {
+		t.Fatal(bad)
+	}
+	doc, _ := json.Marshal(d)
+	s.db.Exec(`INSERT INTO flows(id,name,doc,enabled,version,created,updated) VALUES('f9','evt',?,1,1,1,1)`, string(doc))
+	f, _ := s.loadFlow("f9")
+	return f
 }

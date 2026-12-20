@@ -40,7 +40,7 @@ function npmLock(npm, name, ip) {
   const x = (npm.hosts || []).find(x => x.enabled && ((x.domains || []).some(d => (d = d.toLowerCase()) === n || d.split(".")[0] === n) || (ip && fwd(x) === ip) || (n && fwd(x) === n)));
   if (!x) return null;
   const c = (npm.certs || []).find(c => c.id === x.cert), d = c && c.expires ? certLeft(c.expires) : null;
-  return { cls: d === null || d < 0 ? "bad" : d < 14 ? "warn" : "ok", text: "Behind Nginx Proxy Manager. " + (d === null ? "No TLS certificate found" : d < 0 ? "TLS certificate expired" : `TLS certificate valid, ${d} days left`) };
+  return { d, c, x, cls: d === null || d < 0 ? "bad" : d < 14 ? "warn" : "ok", text: "Behind Nginx Proxy Manager. " + (d === null ? "No TLS certificate found" : d < 0 ? "TLS certificate expired" : `TLS certificate valid, ${d} days left`) };
 }
 // Direct TLS lock: certificate expiry read by the Tether server itself (api/certs), no NPM needed. Green valid, amber under 30 days, red expired.
 // A name that cannot be read, or is not https, gets no lock. certWant collects what the page shows; certFetch asks once and redraws.
@@ -50,7 +50,7 @@ function tlsLock(key) {
   if (!key) return null;
   certWant.add(key);
   const r = certMap[key], d = r && r.expires ? certLeft(r.expires) : null;
-  return d === null ? null : { cls: d < 0 ? "bad" : d < 30 ? "warn" : "ok", text: d < 0 ? "TLS certificate expired" : "TLS certificate valid, " + d + (d === 1 ? " day" : " days") + " left" };
+  return d === null ? null : { d, exp: r.expires, cls: d < 0 ? "bad" : d < 30 ? "warn" : "ok", text: d < 0 ? "TLS certificate expired" : "TLS certificate valid, " + d + (d === 1 ? " day" : " days") + " left" };
 }
 async function certFetch(redraw) {
   const need = [...certWant].filter(k => !(k in certMap)).slice(0, 80);
@@ -61,6 +61,7 @@ async function certFetch(redraw) {
 function lockEl(l, label) {
   const i = h("span", { class: "lbl" });
   i.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="' + (l.cls === "bad" ? "M8 11V7a4 4 0 0 1 7.5-2" : "M8 11V7a4 4 0 0 1 8 0v4") + '"/></svg>';
+  if (l.pop) { const b = h("button", { type: "button", class: "nlock " + l.cls, "data-gpop": "1", title: l.text + ". Click for details", "aria-label": l.text + ". Details", onclick: ev => { ev.stopPropagation(); openPop(b, l.pop); } }, i, label || ""); return b; } // Links tiles: click opens the certificate details
   return h("span", { class: "nlock " + l.cls, title: l.text, role: "img", "aria-label": l.text }, i, label || "");
 }
 
@@ -69,26 +70,40 @@ async function showLinks() {
   const body = h("div"), form = h("div"), npmBox = h("div"), box = h("div"), top = h("div");
   const q = h("input", { type: "search", placeholder: "Search name, address, tags, notes", "aria-label": "Search", style: "margin:0" });
   app.replaceChildren(pageHead("inventory", "Links"), body);
-  let data, ms = [], tag = "", arrange = false, focusAfter = "";
+  let data, ms = [], tag = "", arrange = false, focusAfter = "", pos = {}, useCv = false, dragging = false; // pos = canvas spots {key:[x,y]}; the canvas is the wide-screen Arrange view and the saved layout shown read-only
   try { ms = await getMachines(); } catch {}
   const mname = id => (ms.find(m => m.id === id) || {}).name || "";
   const copy = (a, b) => { (navigator.clipboard ? navigator.clipboard.writeText(a) : Promise.reject()).then(() => { b.textContent = "Copied"; setTimeout(() => b.textContent = a, 1200); }, () => {}); };
+
+  // Certificate details for a tile's lock: expiry from the server's own TLS read and/or the Nginx Proxy Manager host and certificate. Says so when NPM is not connected; invents nothing.
+  const certPop = (tls, np, name) => {
+    const n = data.npm, date = s => new Date(s * 1000).toLocaleDateString(), left = d => d < 0 ? "expired " + -d + (d === -1 ? " day" : " days") + " ago" : d + (d === 1 ? " day" : " days") + " left";
+    const row = (k, ...v) => h("div", { class: "lbl" }, h("span", { class: "mute" }, k), ...v);
+    return [h("strong", {}, "Certificate: " + name),
+      tls ? row("Expires", date(tls.exp) + " (" + left(tls.d) + "), read from the server itself") : null,
+      np ? row("Proxy host", (np.x.domains || []).join(", ") + " forwards to " + np.x.forward) : null,
+      np && np.c ? row("Certificate", (np.c.domains || []).join(", ") || np.c.name, " from " + (np.c.provider || "unknown issuer")) : null,
+      np && np.c && np.c.expires ? row("Expires", date(np.c.expires) + " (" + left(np.d) + ")") : null,
+      np && !np.c ? row("Certificate", "none found on this proxy host") : null,
+      row("Alerts", n.configured ? "Tether warns at " + (n.days || "14,3") + " days left, set in the Nginx Proxy Manager pill" : "Nginx Proxy Manager is not connected. Press its pill on this page to read its certificates and get alerts."),
+      n.configured && n.url ? h("a", { class: "lbl", href: n.url.replace(/\/$/, "") + "/nginx/certificates", target: "_blank", rel: "noopener noreferrer" }, ic("open", 16), "Open in NPM") : null].filter(Boolean);
+  };
 
   // The tile: product icon, then the name as the main line (like the Endpoints cards), the address under it, quiet pills.
   const tileOf = (key, name, addr, kind, extra, edit, e) => {
     const addrBtn = h("button", { class: "link laddr", title: "Copy address" }, addr);
     addrBtn.onclick = () => copy(addr, addrBtn);
     let host = ""; try { host = new URL(linkHref(addr)).hostname; } catch {}
-    const lock = tlsLock(certKey(addr)) || npmLock(data.npm, host, host);
+    const tls = tlsLock(certKey(addr)), np = npmLock(data.npm, host, host), base = tls || np, lock = base && { ...base, pop: () => certPop(tls, np, name) };
     const pad = h("span", { class: "lpad", role: "group", "aria-label": "Move " + name }, ...[["left", "\u2190", "left"], ["up", "\u2191", "up"], ["down", "\u2193", "down"], ["right", "\u2192", "right"]].map(([d, g, t]) =>
       h("button", { type: "button", title: "Move " + t, "aria-label": `Move ${name} ${t}`, "data-k": key, "data-d": d, onclick: () => step(key, d) }, g)));
     const card = h("div", { class: "card ltile", "data-k": key },
-      h("div", { class: "lhead" }, badge(name, brandOf(e ? e.icon : "", name, addr)), h("strong", { class: "mname", title: name }, name), lock ? lockEl(lock) : null,
+      h("div", { class: "lhead" }, badge(name, brandOf(e ? e.icon : "", name, addr)), h("strong", { class: "mname", title: name }, name), lock ? lockEl(lock, lock.d === null ? "" : lock.d < 0 ? "expired" : lock.d + " d") : null,
         arrange ? null : h("span", { class: "lbl lmenu" }, e ? h("button", { class: "link", title: "Edit", "aria-label": "Edit " + name, onclick: () => edit(e) }, "Edit") : null,
           e ? h("button", { class: "link", title: "Delete", "aria-label": "Delete " + name, onclick: async () => { if (confirm(`Delete "${name}"?`)) { await api(`api/links/${e.id}/delete`, {}); load(); } } }, ic("tool-delete", 16)) : null)),
       h("div", { class: "lbl lsub" }, addrBtn, arrange ? pad : h("a", { class: "lopen", href: linkHref(addr), target: "_blank", rel: "noopener noreferrer", title: "Open " + name, "aria-label": "Open " + name }, ic("open", 16))),
       h("div", { class: "lbl lmeta" }, h("span", { class: "pill" }, kind), lock && lock.text.startsWith("Behind") ? h("span", { class: "pill", title: lock.text }, "Nginx") : null, ...extra));
-    if (arrange) {
+    if (arrange && !useCv) {
       card.draggable = true;
       card.ondragstart = ev => { ev.dataTransfer.setData("text/plain", key); ev.dataTransfer.effectAllowed = "move"; card.classList.add("drag"); };
       card.ondragend = () => card.classList.remove("drag");
@@ -97,6 +112,16 @@ async function showLinks() {
       card.ondrop = ev => { ev.preventDefault(); ev.stopPropagation(); card.classList.remove("over"); drop(ev.dataTransfer.getData("text/plain"), key); };
     }
     return card;
+  };
+
+  // Machine on a tile: your choice (with Clear link back to automatic), the one automatic match, or a Pick machine button (the candidates if several match, else every machine). Never guesses between two.
+  const setMachine = async (e, id) => { try { await api("api/links", { id: e.id, name: e.name, url: e.url, kind: e.kind, group: e.group, tags: e.tags, machine: id, icon: e.icon, notes: e.notes }); load(true); } catch (ex) { alert(ex.message); } };
+  const machineBits = e => {
+    const cand = ms.filter(m => addrIs(m, e.url));
+    if (e.machine) return h("span", { class: "lbl" }, h("span", { class: "pill", title: "Chosen by you" }, mname(e.machine) || "machine"), arrange ? null : h("button", { class: "link", title: "Go back to automatic matching", "aria-label": "Clear link to " + mname(e.machine), onclick: () => setMachine(e, "") }, "Clear link"));
+    if (cand.length === 1) return h("span", { class: "pill", title: "Matched by its address. Not saved; pick a machine to fix it." }, cand[0].name + " (matched by address)");
+    if (arrange || !ms.length) return null;
+    return h("button", { class: "link", "data-gpop": "1", onclick: ev => openPop(ev.currentTarget, () => [h("strong", {}, cand.length ? "Which machine?" : "Pick machine"), ...(cand.length ? cand : ms).map(m => h("button", { class: "lbl", onclick: () => { closePop(); setMachine(e, m.id); } }, m.name))]) }, "Pick machine");
   };
 
   // Layout: {groups:[{name, keys}]} saved on the server. Links not in it go at the end of their own group.
@@ -110,11 +135,17 @@ async function showLinks() {
     return gs;
   }
   async function commit(gs) {
-    data.layout = { groups: gs }; paint();
+    data.layout = { groups: gs, p: pos }; paint();
     try { await api("api/links/layout", data.layout); } catch (ex) { alert(ex.message); load(); }
   }
+  function gto(from, to) { // group `from` takes the place of group `to`
+    const gs = groupsNow(entries()), i = gs.findIndex(g => g.name === from), j = gs.findIndex(g => g.name === to);
+    if (i < 0 || j < 0 || i === j) return;
+    gs.splice(j, 0, gs.splice(i, 1)[0]); focusAfter = `[data-g="${CSS.escape(from)}"]`; commit(gs);
+  }
   function drop(key, before, gname) { // before = key of the tile to go in front of, or null for the end of group gname
-    if (key === before) return;
+    if (!key || key === before) return;
+    pos = {}; // a grid move changes the order, so the free spots restart from it
     const gs = groupsNow(entries());
     gs.forEach(g => g.keys = g.keys.filter(k => k !== key));
     const g = before ? gs.find(g => g.keys.includes(before)) : gs.find(g => g.name === gname);
@@ -122,6 +153,7 @@ async function showLinks() {
     g.keys.splice(before ? g.keys.indexOf(before) : g.keys.length, 0, key); commit(gs);
   }
   function step(key, d) {
+    pos = {};
     const gs = groupsNow(entries()), gi = gs.findIndex(g => g.keys.includes(key)), g = gs[gi], i = g.keys.indexOf(key);
     const grid = box.querySelectorAll(".lgrid")[gi], cols = grid ? getComputedStyle(grid).gridTemplateColumns.split(" ").length : 1;
     let n = i + ({ left: -1, right: 1, up: -cols, down: cols })[d];
@@ -136,6 +168,7 @@ async function showLinks() {
   }
 
   function paint() {
+    if (dragging) return; // a redraw would drop the tile being dragged
     const npm = data.npm, certs = npm.certs || [], hosts = npm.hosts || [];
     const certOf = id => certs.find(c => c.id === id);
     const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -152,16 +185,26 @@ async function showLinks() {
         ...bad.map(c => h("div", { class: "lbl kbrow" }, certPill(c.expires), h("span", { class: "mname" }, (c.domains || [])[0] || c.name), h("span", { class: "mute" }, "certificate in NPM"))),
         ...(npm.configured && npm.fails ? [h("div", { class: "lbl kbrow" }, h("span", { class: "pill bad" }, "NPM"), h("span", {}, "cannot be read: " + npm.err))] : [])));
     const ents = entries(), byKey = new Map(ents.map(t => [t.key, t]));
-    const make = t => t.e ? tileOf(t.key, t.e.name, t.e.url, t.e.kind, [t.e.machine ? h("span", { class: "pill" }, mname(t.e.machine) || "machine") : null, ...t.e.tags.split(" ").filter(Boolean).map(g => h("span", { class: "mute" }, "#" + g))], edit, t.e)
+    useCv = !matchMedia("(max-width:700px)").matches && !tag && !q.value.trim() && (arrange || Object.keys(pos).length > 0);
+    const make = t => t.e ? tileOf(t.key, t.e.name, t.e.url, t.e.kind, [machineBits(t.e), ...t.e.tags.split(" ").filter(Boolean).map(g => h("span", { class: "mute" }, "#" + g))], edit, t.e)
       : tileOf(t.key, t.x.domains[0] || "(no name)", t.x.domains[0] || t.x.forward, "Web UI", [certPill((certOf(t.x.cert) || {}).expires), h("span", { class: "mute" }, "forwards to " + t.x.forward), t.x.enabled ? null : h("span", { class: "pill" }, "disabled")]);
     const shown = new Set(arrange ? ents.map(t => t.key) : [...mine.map(e => e.id), ...npmTiles.map(x => "npm:" + x.id)]);
     const tiles = groupsNow(ents).map(g => [g.name, g.keys.filter(k => shown.has(k)).map(k => make(byKey.get(k)))]).filter(([, ts]) => ts.length || arrange);
     box.classList.toggle("arranging", arrange);
+    const gmove = (g, d) => { const i = tiles.findIndex(t => t[0] === g), o = tiles[i + d]; if (o) gto(g, o[0]); };
+    const gbtns = g => h("span", { class: "lbl gmove" }, ...[["up", "↑", -1], ["down", "↓", 1]].map(([t, c, d]) => h("button", { type: "button", title: "Move group " + t, "aria-label": "Move group " + g + " " + t, "data-g": g, onclick: ev => { ev.preventDefault(); ev.stopPropagation(); gmove(g, d); } }, c)));
+    const ghandle = g => arrange ? h("span", { class: "ghandle", draggable: "true", title: "Drag to move this group", ondragstart: ev => ev.dataTransfer.setData("text/grp", g) }, "⠿") : null;
+    const gdrag = g => arrange ? { ondragover: ev => { if (ev.dataTransfer.types.includes("text/grp")) ev.preventDefault(); }, ondrop: ev => { const f = ev.dataTransfer.getData("text/grp"); if (f) { ev.preventDefault(); ev.stopPropagation(); gto(f, g); } } } : {};
+    const cvs = []; // one free canvas per group on a wide screen: groups keep their order, tiles move inside their group
     box.replaceChildren(...tiles.flatMap(([g, ts], i) => [h("details", { class: "lgroup", open: arrange || i === 0 || !matchMedia("(max-width:700px)").matches },
-      h("summary", { class: "ghead" }, g, h("span", { class: "mute" }, " " + ts.length)), h("div", { class: "lgrid" + (arrange && !ts.length ? " empty" : ""), ondragover: arrange ? ev => ev.preventDefault() : null, ondrop: arrange ? ev => { ev.preventDefault(); drop(ev.dataTransfer.getData("text/plain"), null, g); } : null }, ...ts))]),
+      h("summary", { class: "ghead", "data-gs": g, ...gdrag(g) }, ghandle(g), g, h("span", { class: "mute" }, " " + ts.length), arrange ? gbtns(g) : null),
+      useCv ? (cvs.push(h("div", { class: "mcanvas" + (arrange ? " arr" : "") }, ...ts)), cvs[cvs.length - 1])
+        : h("div", { class: "lgrid" + (arrange && !ts.length ? " empty" : ""), ondragover: arrange ? ev => ev.preventDefault() : null, ondrop: arrange ? ev => { ev.preventDefault(); drop(ev.dataTransfer.getData("text/plain"), null, g); } : null }, ...ts))]),
       orphan.length ? h("details", { class: "lgroup", open: true }, h("summary", { class: "ghead" }, "Certificates without a host", h("span", { class: "mute" }, " " + orphan.length)),
         ...orphan.map(c => h("div", { class: "lbl kbrow" }, certPill(c.expires), h("span", { class: "mname" }, (c.domains || []).join(", ") || c.name), h("span", { class: "mute" }, c.provider)))) : "",
       tiles.length || orphan.length ? "" : h("p", { class: "mute" }, data.links.length || hosts.length ? "Nothing matches." : "No links yet. Add one, or connect Nginx Proxy Manager."));
+    const byPos = (x, y) => ((pos[x] || [0, 0])[1] - (pos[y] || [0, 0])[1]) || ((pos[x] || [0, 0])[0] - (pos[y] || [0, 0])[0]);
+    for (const cv of cvs) { const p = freeCanvas(cv, { ids: [...cv.children].map(c => c.dataset.k), pos, cw: 300, W: Math.max(300, cv.clientWidth), arranging: arrange, drag: b => { dragging = b; }, save: (k, xy) => { pos[k] = xy; const gs = groupsNow(entries()); gs.forEach(g => g.keys.sort(byPos)); commit(gs); } }); if (arrange) Object.assign(pos, p); } // auto spots are kept, and saved on the first drop; the order follows the spots so a phone sees the same order
     if (focusAfter) { const f = box.querySelector(focusAfter); focusAfter = ""; if (f) f.focus(); }
   }
 
@@ -178,7 +221,7 @@ async function showLinks() {
     const save = async confirmed => {
       err.textContent = "";
       try { await api("api/links", { id: x.id, name: name.value, url: url.value, kind: kind.value, group: group.value, tags: tags.value, machine: mach.value, icon: icon.value, notes: notes.value, confirm: confirmed });
-        if (e && e.group !== group.value.trim() && data.layout) await api("api/links/layout", { groups: data.layout.groups.map(g => ({ name: g.name, keys: g.keys.filter(k => k !== e.id) })) }); // a moved group means "end of the new group"
+        if (e && e.group !== group.value.trim() && data.layout) await api("api/links/layout", { groups: data.layout.groups.map(g => ({ name: g.name, keys: g.keys.filter(k => k !== e.id) })), p: pos }); // a moved group means "end of the new group"
         load(); }
       catch (ex) { err.textContent = ex.message; if (ex.message.startsWith("SECRET?")) err.append(" ", h("button", { type: "button", onclick: () => save(true) }, "Save anyway")); }
     };
@@ -209,18 +252,20 @@ async function showLinks() {
 
   async function load(keepNpm) {
     try { data = await api("api/links"); } catch (e) { body.replaceChildren(errBox(e)); return; }
+    pos = data.layout && data.layout.p && typeof data.layout.p === "object" ? data.layout.p : {};
     form.replaceChildren(); if (!keepNpm) npmBox.replaceChildren();
     const n = data.npm, st = !n.configured ? "not set up" : n.fails ? "error" : n.checked ? "connected" : "not read yet";
     npmPill.className = "pill " + (n.fails ? "bad" : n.checked ? "ok" : "");
-    npmPill.textContent = "NPM: " + st;
+    npmPill.textContent = "Nginx Proxy Manager: " + st;
     document.getElementById("nhint").textContent = n.configured ? "" : "Nginx lock icons need Nginx Proxy Manager connected: press the NPM pill below, then a lock shows on every link that sits behind NPM with a valid certificate.";
     paint(); certFetch(paint);
   }
   const npmPill = h("button", { class: "pill", title: "Nginx Proxy Manager connection", onclick: () => data && npmForm() });
+  const ahint = h("p", { class: "mute", hidden: true, role: "status" }, "Arranging: drag a tile anywhere, or use its arrow buttons on a phone. Tiles snap to the grid and never overlap. Every move is saved at once. Press Done when finished.");
   const arrBtn = h("button", { class: "lbl", "aria-pressed": "false", title: "Drag tiles, or use the arrow buttons, to arrange" }, ic("tool-mode-move", 16), "Arrange"), resetBtn = h("button", { class: "lbl", hidden: true }, "Reset layout");
-  arrBtn.onclick = () => { arrange = !arrange; arrBtn.lastChild.textContent = arrange ? "Done" : "Arrange"; arrBtn.setAttribute("aria-pressed", String(arrange)); resetBtn.hidden = !arrange; data && paint(); };
+  arrBtn.onclick = () => { arrange = !arrange; if (!arrange) data && (pos = data.layout && data.layout.p || {}); arrBtn.lastChild.textContent = arrange ? "Done" : "Arrange"; arrBtn.setAttribute("aria-pressed", String(arrange)); resetBtn.hidden = ahint.hidden = !arrange; data && paint(); };
   resetBtn.onclick = async () => { if (confirm("Put every tile back in its own group, in name order?")) { await api("api/links/layout/reset", {}); await load(true); } };
   q.oninput = () => data && paint();
-  body.replaceChildren(h("p", { class: "mute nhint", id: "nhint" }), h("div", { class: "row kbtools", style: "margin-bottom:8px" }, q, h("button", { class: "lbl", onclick: () => data && edit(null) }, ic("tool-duplicate", 16), "Add link"), arrBtn, resetBtn, npmPill), form, npmBox, top, box);
+  body.replaceChildren(h("p", { class: "mute nhint", id: "nhint" }), h("div", { class: "row kbtools", style: "margin-bottom:8px" }, q, h("button", { class: "lbl", onclick: () => data && edit(null) }, ic("tool-duplicate", 16), "Add link"), arrBtn, resetBtn, npmPill), ahint, form, npmBox, top, box);
   await load();
 }

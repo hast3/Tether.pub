@@ -24,14 +24,30 @@ func main() {
 	reset := flag.Bool("reset-admin-password", false, "set a new random admin password, print it and exit (MFA is kept)")
 	resetMFA := flag.Bool("reset-admin-mfa", false, "clear the admin's two-step sign-in and recovery codes so the next sign-in sets it up again (password is kept), then exit")
 	viewer := flag.Bool("setup-viewer", false, "create or reset the read-only 'viewer' login, print its password and MFA secret, and exit")
+	exportTo := flag.String("export", "", "write an export file (password in the TETHER_EXPORT_PASSWORD environment variable) and exit; the Settings page does the same")
 	flag.Parse()
 
 	if err := os.MkdirAll(*data, 0o700); err != nil {
 		log.Fatal(err)
 	}
+	server.LoadEnvFile(filepath.Join(*data, "tether.env")) // settings carried over by an import
+	if p := os.Getenv("PORT"); p != "" && !flagSet("addr") {
+		*addr = ":" + p
+	}
 	s, err := server.New(filepath.Join(*data, "tether.db"), *cert != "")
 	if err != nil {
 		log.Fatal(err)
+	}
+	if *exportTo != "" {
+		b, err := s.Export(os.Getenv("TETHER_EXPORT_PASSWORD"))
+		if err == nil {
+			err = os.WriteFile(*exportTo, b, 0o600)
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("wrote", *exportTo)
+		return
 	}
 	if *reset {
 		pw, err := s.ResetAdminPassword()
@@ -64,4 +80,9 @@ func main() {
 		log.Fatal(srv.ListenAndServeTLS(*cert, *key))
 	}
 	log.Fatal(srv.ListenAndServe())
+}
+
+func flagSet(name string) (set bool) {
+	flag.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return
 }

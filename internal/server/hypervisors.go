@@ -69,7 +69,7 @@ func (s *Server) handleSaveHypervisor(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case !known:
-		http.Error(w, "Type must be proxmox, esxi, hyperv or snmp", 400)
+		http.Error(w, "Type must be proxmox, esxi, hyperv, kvm or snmp", 400)
 	case in.Name == "" || len(in.Name) > 60:
 		http.Error(w, "Name is required (up to 60 characters)", 400)
 	case !hvHost.MatchString(in.Host):
@@ -115,7 +115,7 @@ func (s *Server) handleHypervisorVMs(w http.ResponseWriter, r *http.Request) {
 	if newProvider == nil {
 		newProvider = hv.New
 	}
-	p, err := newProvider(hv.Config{Type: c.Type, Host: c.Host, User: u, Secret: sec, Insecure: c.Insecure})
+	p, err := newProvider(s.hvConfig(c, u, sec))
 	if err != nil {
 		http.Error(w, err.Error(), 400)
 		return
@@ -133,6 +133,9 @@ func (s *Server) handleHypervisorVMs(w http.ResponseWriter, r *http.Request) {
 	}
 	if res.VMs == nil {
 		res.VMs = []hv.VM{}
+	}
+	if res.Datastores == nil {
+		res.Datastores = []hv.Datastore{}
 	}
 	writeJSON(w, 200, res)
 }

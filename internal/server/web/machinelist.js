@@ -15,8 +15,11 @@ const MACHINE_SORTS = {
 };
 // isVirtual: the caller says whether an ESXi VM has this machine's name (vm); otherwise the agent's own reported platform decides.
 const isVirtual = (m, vm) => !!(vm && vm(m)) || !!(m.hello || {}).virt;
-function listMachines(list, { q = "", os = "", sort = "name", kind = "", group = "", type = "" } = {}, vm) {
+// sort "custom" = the saved Arrange order (order: machine ids); machines not in it go last, by name.
+function listMachines(list, { q = "", os = "", sort = "name", kind = "", group = "", type = "", order = [] } = {}, vm) {
   q = q.trim().toLowerCase();
-  return list.filter(m => (!q || m.name.toLowerCase().includes(q)) && (!os || machineOS(m) === os) && (!type || (m.kind || "none") === type) && (!group || (m.groups || []).includes(group)) && (!kind || (kind === "virtual") === isVirtual(m, vm))).sort(MACHINE_SORTS[sort] || MACHINE_SORTS.name);
+  const rank = m => { const i = order.indexOf(m.id); return i < 0 ? 1e9 : i; };
+  const byOrder = (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name);
+  return list.filter(m => (!q || m.name.toLowerCase().includes(q)) && (!os || machineOS(m) === os) && (!type || (m.kind || "none") === type) && (!group || (m.groups || []).includes(group)) && (!kind || (kind === "virtual") === isVirtual(m, vm))).sort(sort === "custom" ? byOrder : MACHINE_SORTS[sort] || MACHINE_SORTS.name);
 }
 if (typeof module !== "undefined") module.exports = { listMachines, isVirtual };

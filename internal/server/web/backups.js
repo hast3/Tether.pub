@@ -19,11 +19,11 @@ const bkIcon = l => ic("backup-" + ({ ok: "ok", warn: "stale", bad: "failed" }[l
 const BK_RANK = { bad: 0, warn: 1, ok: 2, "": 3 };
 
 // The setup box: open card while the source is not connected, folded under "Setup steps" once it is.
-const bkSteps = (k, connected) => {
+const bkSteps = (k, connected, reason) => {
   const s = BK_STEPS[k], body = [h("ol", {}, ...s.steps.map(t => h("li", {}, t))), h("button", { class: "primary", onclick: () => go(s.button[1]) }, s.button[0])];
   return connected
     ? h("details", { class: "card", style: "margin-bottom:12px" }, h("summary", { class: "lbl" }, ic("logs", 16), "Setup steps for " + s.title), ...body)
-    : h("div", { class: "card", style: "margin-bottom:12px" }, h("h2", { class: "lbl" }, ic(s.icon, 20), "Connect " + s.title), h("p", { class: "mute" }, "Not connected yet. Read-only: Tether never changes a backup job."), ...body);
+    : h("div", { class: "card", style: "margin-bottom:12px" }, h("h2", { class: "lbl" }, ic(s.icon, 20), "Connect " + s.title), h("p", { class: "mute" }, (reason || "Not connected yet.") + " Read-only: Tether never changes a backup job."), ...body);
 };
 
 // Pure: machines and hypervisors from the server in, what to draw out. Problems first, then by name.
@@ -82,7 +82,9 @@ async function showBackups() {
           h("div", {}, ic("machines", 18), h("b", { class: "nwname" }, r.name), r.v.none ? pill("", "no job") : pill(r.v.level, { ok: "OK", bad: "problem", warn: "warning" }[r.v.level])),
           h("div", { class: "mute" }, r.v.none ? "not in any Veeam job" : `${r.v.job} · newest ${r.v.newest ? ago(r.v.newest) + " ago" : "never"}`), r.v.none ? null : veeamDots(r.v))))));
     }
-    cards.push(bkSteps("veeam", !!x.veeam));
+    let why = "";
+    if (!x.veeam) try { why = (await api("api/backups/veeam")).reason; } catch (e) { /* falls back to the plain text */ }
+    cards.push(bkSteps("veeam", !!x.veeam, why));
     for (const p of pve) cards.push(...pveCard(p, pill, tile));
     if (!pve.length && x.pve.length) cards.push(h("div", { class: "card", style: "margin-bottom:12px" }, h("p", { class: "mute" }, "Connected to Proxmox, but its backups could not be asked for just now. Refresh in a moment.")));
     cards.push(bkSteps("proxmox", x.pve.length > 0));

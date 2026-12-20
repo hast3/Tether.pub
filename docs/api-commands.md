@@ -20,4 +20,18 @@ Example (curl):
     curl -s -H "Authorization: Bearer $TETHER_TOKEN" http://tether.example.org:8080/api/commands/<command-id>
 
 Linux agents run the command with `sh -c`; Windows agents with `powershell -Command`. There is no stdin and no streaming: poll.
-Tokens cannot create tokens or change anything else: only machines list, exec and command result.
+Normal tokens cannot create tokens or change anything else: only machines list, exec, patch install and command result.
+
+## Enroll tokens (adding machines)
+A token created with "Only for adding machines" (scope `enroll`) can do exactly one thing: `POST /api/enroll-tokens` (header `X-Tether: 1`, body `{"uses":1,"label":"web-01"}`), which returns `{"token":"..."}` valid 1 hour. Install on a Linux machine: `curl -fsSL http://<tether>:8080/install.sh | sudo sh -s -- --token <that token>`. An enroll token cannot run commands, and a normal token cannot make enroll tokens. Neither works over the remote (Cloudflare) path.
+
+## Docs tokens (writing Knowledge and Credentials entries)
+A token created with Type "Only for writing Knowledge and Credentials entries" (scope `docs`) can only `POST /api/kb` (save a Knowledge entry; send `id` to edit one) and `POST /api/credentials` (save a Credentials entry). It cannot read, reveal or delete anything, run commands, or reach machines. `machine` may be the machine's name, an id, or `global`.
+
+    curl -s -X POST -H "Authorization: Bearer $TETHER_DOCS_TOKEN" -H "X-Tether: 1" -H "Content-Type: application/json" \
+      -d '{"title":"Info: WEB-01","tags":"inventory","category":"VM","machine":"web-01","body":"What it is..."}' http://<tether>:8080/api/kb
+    curl -s -X POST -H "Authorization: Bearer $TETHER_DOCS_TOKEN" -H "X-Tether: 1" -H "Content-Type: application/json" \
+      -d '{"machine":"web-01","name":"ssh","username":"admin-user","secret":"<where it lives, or the value>"}' http://<tether>:8080/api/credentials
+
+## Read tokens (reading Knowledge and Credentials entries)
+Type "Only for reading Knowledge and Credentials entries" (scope `read`): `GET /api/kb` and `GET /api/credentials` only. Credentials come back as names, which are set, who updated, and username, never secret values. Any write returns 403; nothing else is reachable.

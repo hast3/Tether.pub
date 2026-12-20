@@ -8,7 +8,7 @@ An upgrade replaces the **program**. Your **settings** (`.env`) and **data** (th
 - The server from [server-docker.md](server-docker.md) or [server-no-docker.md](server-no-docker.md), and a terminal on it.
 
 ## Docker
-**1. Back up first** (about a minute of downtime; stopping gives a clean copy of the database):
+**1. Back up first.** The quickest way is Menu, Settings, **Export server** (no downtime). Or by hand (about a minute of downtime; stopping gives a clean copy of the database):
 
     cd Tether
     docker compose stop

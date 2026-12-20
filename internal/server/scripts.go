@@ -192,5 +192,24 @@ func (s *Server) runScriptOn(actor, ip string, x script, mid, param string) (nam
 	if code != 200 {
 		return name, "", msg
 	}
+	s.db.Exec(`UPDATE commands SET script=? WHERE id=?`, x.ID, id)
 	return name, id, ""
+}
+
+// handleScriptRuns: the last 100 runs of one script, newest first, with machine name and result (no output text).
+func (s *Server) handleScriptRuns(w http.ResponseWriter, r *http.Request) {
+	rows, _ := s.db.Query(`SELECT c.id,c.machine,COALESCE(m.name,c.machine),c.actor,c.state,c.exit,c.created,c.finished FROM commands c LEFT JOIN machines m ON m.id=c.machine
+		WHERE c.script=? ORDER BY c.created DESC LIMIT 100`, r.PathValue("id"))
+	out := []map[string]any{}
+	for rows != nil && rows.Next() {
+		var id, mid, name, actor, state string
+		var exit int
+		var created, fin int64
+		rows.Scan(&id, &mid, &name, &actor, &state, &exit, &created, &fin)
+		out = append(out, map[string]any{"id": id, "machine": mid, "name": name, "actor": actor, "state": state, "exit": exit, "created": created, "finished": fin})
+	}
+	if rows != nil {
+		rows.Close()
+	}
+	writeJSON(w, 200, out)
 }

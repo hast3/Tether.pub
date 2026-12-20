@@ -51,6 +51,21 @@ async function scriptsTab(m) {
   } catch (e) { return errBox(e); }
 }
 
+// Run history of one script (any way it ran: by hand, on several machines, or from a flow), loaded when opened, grouped by machine.
+function scriptHistory(sc) {
+  const box = h("div"), d = h("details", {}, h("summary", { class: "mute" }, "Run history"), box);
+  d.addEventListener("toggle", async () => {
+    if (!d.open) return;
+    try {
+      const runs = await api(`api/scripts/${sc.id}/runs`), by = {};
+      runs.forEach(r => (by[r.name] = by[r.name] || []).push(r));
+      box.replaceChildren(...(runs.length ? Object.keys(by).sort().map(n => h("div", {}, h("strong", {}, n), ...by[n].slice(0, 10).map(r => h("div", { class: "lbl kbrow" },
+        h("span", { class: "pill " + (r.state === "running" ? "" : r.exit === 0 ? "ok" : "bad") }, r.state === "running" ? "running" : "exit " + r.exit), h("span", { class: "mute" }, when(r.created) + " by " + r.actor))))) : [h("p", { class: "mute" }, "Not run yet.")]));
+    } catch (e) { box.replaceChildren(errBox(e)); }
+  });
+  return d;
+}
+
 // Scripts page: list, create/edit, and run on several machines at once.
 async function showScripts() {
   setNav("scripts"); clearInterval(timer);
@@ -83,6 +98,7 @@ async function showScripts() {
       ...[...list].sort((a, b) => a.name.localeCompare(b.name)).map(sc => h("div", { class: "card", style: "margin-bottom:12px" }, h("div", { class: "row", style: "justify-content:space-between;margin:0" },
         h("span", {}, h("h2", { class: "lbl", style: "margin:0" }, sdot(sc.linuxCmd.trim() || sc.winCmd.trim() ? (sc.risky ? "warn" : "ok") : "bad", sc.risky ? "risky" : "ready"), sc.name, sc.risky ? h("span", { class: "pill bad" }, "risky") : null), h("div", { class: "mute" }, sc.descr), h("div", { class: "row", style: "margin:6px 0 0" }, osP(sc.linuxCmd.trim(), "linux", "Linux " + sc.linuxShell), osP(sc.winCmd.trim(), "windows", "Windows " + sc.winShell), sc.param ? h("span", { class: "pill" }, "asks: " + sc.param) : null)),
         h("span", { class: "row scbtn", style: "margin:0" }, h("button", { onclick: () => edit(sc) }, "Edit"), h("button", { class: "link lbl", onclick: async () => { if (confirm(`Delete script "${sc.name}"?`)) { await api(`api/scripts/${sc.id}/delete`, {}); load(); } } }, ic("tool-delete", 14), "Delete"))),
+        scriptHistory(sc),
         h("details", {}, h("summary", { class: "mute" }, "Commands"), h("pre", {}, `Linux (${sc.linuxShell}):
 ${sc.linuxCmd || "(none)"}
 
@@ -121,18 +137,19 @@ async function showAlerts() {
   async function load() {
     try {
       const a = await api("api/alerts"), ch = await api("api/channels");
-      const live = a.firing.filter(f => !f.dismissed).sort((x, y) => x.since - y.since), hid = a.firing.filter(f => f.dismissed).sort((x, y) => x.since - y.since); // oldest first: a refresh never reshuffles
+      const muted = a.firing.filter(f => f.mute), live = a.firing.filter(f => !f.dismissed && !f.mute).sort((x, y) => x.since - y.since), hid = a.firing.filter(f => f.dismissed && !f.mute).sort((x, y) => x.since - y.since); // oldest first: a refresh never reshuffles
       const set = (f, dismiss) => api("api/alerts/dismiss", { machine: f.machine, kind: f.kind, dismiss }).then(load).catch(e => alert(e.message));
       const row = (f, label, dismiss) => h("div", { class: "arow" }, sdot(dismiss ? "bad" : "", dismiss ? "firing" : "dismissed"), h("span", { class: "amsg" }, f.msg.replace(/^Tether: /, ""), h("div", { class: "mute" }, "since " + when(f.since))),
-        h("span", { class: "row" }, f.machine === "global" || f.machine.includes(":") ? null : h("button", { class: "link lbl", onclick: () => go(`machine/${f.machine}/alerts`) }, ic("open", 14), "Open"), h("button", { class: "link", onclick: () => set(f, dismiss) }, label)));
+        h("span", { class: "row" }, f.machine === "global" || f.machine.includes(":") ? null : h("button", { class: "link lbl", onclick: () => go(`machine/${f.machine}/alerts`) }, ic("open", 14), "Open"), dismiss ? alertBtns(f, load) : h("button", { class: "link", onclick: () => set(f, dismiss) }, label)));
       const last = a.log.reduce((x, l) => !x || l.ts > x.ts ? l : x, null);
       body.replaceChildren(
         h("div", { class: "stiles", style: "margin:0 0 12px" }, tile("Firing now", "alerts", String(live.length), live.length ? "needs a look" : "all quiet", live.length ? "bad" : "ok"), tile("Dismissed", "alerts", String(hid.length), "hidden until it clears"),
           tile("Channels", "bell", String(ch.channels.length), ch.channels.length ? "notified" : "nobody is told", ch.channels.length ? "" : "warn"), tile("Last message", "schedules", last ? ago(last.ts) : "-", last ? "ago" : "none sent")),
         ch.channels.length ? null : h("div", { class: "card", style: "margin-bottom:12px;border-color:var(--warn)" }, h("h2", { class: "lbl" }, ic("warning"), "Nobody is being told yet"), h("p", { class: "mute" }, "Alerts only show on this page because no notification channel is set up. Add one (your phone, a chat room or email) and a message arrives when something goes wrong."), h("button", { class: "primary", onclick: () => go("settings") }, "Set up notifications")),
         live.length ? needsLook("bad", ...live.map(f => row(f, "Dismiss", true)))
-          : h("div", { class: "card", style: "margin-bottom:12px" }, h("h2", { class: "lbl" }, ic("alerts"), "Firing now"), h("p", { class: "mute" }, a.firing.length ? "Nothing new. Everything firing is dismissed (below)." : "Nothing is firing. A message goes to your notification channels (Settings) when a rule starts and when it recovers: machine offline, disk full, service down, certificate expiring, old backup, agent update rolled back, agent out of date, install token nearly used up.")),
+          : h("div", { class: "card", style: "margin-bottom:12px" }, h("h2", { class: "lbl" }, ic("alerts"), "Firing now"), h("p", { class: "mute" }, a.firing.length ? "Nothing new. Everything firing is dismissed or muted (below)." : "Nothing is firing. A message goes to your notification channels (Settings) when a rule starts and when it recovers: machine offline, disk full, service down, certificate expiring, old backup, agent update rolled back, agent out of date, install token nearly used up.")),
         hid.length ? h("div", { class: "card", style: "margin-bottom:12px" }, h("h2", { class: "lbl" }, ic("alerts"), "Dismissed"), h("p", { class: "mute" }, "Hidden until the problem clears and comes back."), ...hid.map(f => row(f, "Bring back", false))) : null,
+        mutedList(muted, load),
         h("div", { class: "card" }, h("h2", { class: "lbl" }, ic("logs"), "Latest messages"),
           a.log.length ? h("div", {}, ...a.log.map(l => h("div", { class: "arow" }, h("span", { class: "mute" }, when(l.ts)), h("span", { class: "amsg" }, l.msg), h("span", { class: "mute" }, l.sent)))) : h("p", { class: "mute" }, "Nothing has been sent yet.")));
     } catch (e) { body.replaceChildren(errBox(e)); }

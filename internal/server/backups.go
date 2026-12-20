@@ -72,7 +72,7 @@ func (s *Server) handleBackupsProxmox(w http.ResponseWriter, r *http.Request) {
 		if newProvider == nil {
 			newProvider = hv.New
 		}
-		p, err := newProvider(hv.Config{Type: c.Type, Host: c.Host, User: u, Secret: sec, Insecure: c.Insecure})
+		p, err := newProvider(s.hvConfig(c, u, sec))
 		switch br, isBR := p.(hv.BackupReader); {
 		case !ok:
 			b.Err = "The saved login cannot be read. Delete this connection on the Hosts page and add it again."

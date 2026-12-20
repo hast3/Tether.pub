@@ -14,11 +14,18 @@ PATHS="${OPS_PATH:-/ha-datacenter}"   # ESXi host; for vCenter use e.g. OPS_PATH
 run() { echo "+ $*" | sed "s/$OPS_PASSWORD/***/g"; [ "${DRY_RUN:-}" = 1 ] || "$@"; }
 
 PRIVS="System.Anonymous System.View System.Read
-VirtualMachine.Interact.PowerOn VirtualMachine.Interact.PowerOff VirtualMachine.Interact.Reset
-VirtualMachine.State.CreateSnapshot VirtualMachine.State.RemoveSnapshot
+VirtualMachine.Interact.PowerOn VirtualMachine.Interact.PowerOff VirtualMachine.Interact.Reset VirtualMachine.Interact.ConsoleInteract
+VirtualMachine.State.CreateSnapshot VirtualMachine.State.RemoveSnapshot VirtualMachine.State.RevertToSnapshot
 VirtualMachine.Config.Memory VirtualMachine.Config.DiskExtend VirtualMachine.Config.AddNewDisk VirtualMachine.Config.AddRemoveDevice
+VirtualMachine.Config.EditDevice Network.Assign
 VirtualMachine.GuestOperations.Query VirtualMachine.GuestOperations.Modify VirtualMachine.GuestOperations.Execute
-Datastore.AllocateSpace"
+Datastore.AllocateSpace
+VirtualMachine.Interact.SetCDMedia VirtualMachine.Interact.DeviceConnection Datastore.Browse Datastore.FileManagement
+VirtualMachine.Provisioning.MarkAsTemplate VirtualMachine.Provisioning.MarkAsVM Resource.AssignVMToPool"
+# CLONE=1: also what "New VM from template" needs (vCenter, or a host that allows cloning)
+[ "${CLONE:-}" = 1 ] && PRIVS="$PRIVS
+VirtualMachine.Provisioning.Clone VirtualMachine.Provisioning.CloneTemplate VirtualMachine.Provisioning.DeployTemplate
+VirtualMachine.Inventory.CreateFromExisting VirtualMachine.Inventory.Create Resource.AssignVMToPool Network.Assign VirtualMachine.Config.CPUCount VirtualMachine.Provisioning.Customize VirtualMachine.Provisioning.ReadCustSpecs"
 
 # shellcheck disable=SC2086
 run govc role.create "$ROLE" $PRIVS

@@ -19,19 +19,37 @@ import (
 	"github.com/hast3/tether/internal/version"
 )
 
-// handleNewEnrollToken: {uses, label}. One use is valid 1 h; a batch (2 or more uses) is valid 24 h.
+// Sentinels, so the "live token" checks (expires>now, uses+1>=max_uses) need no special case and a zero value can never mean "forever".
+const (
+	neverExpires  = int64(1) << 62
+	unlimitedUses = 1 << 30
+)
+
+// handleNewEnrollToken: {uses, label, days, never, unlimited, understood}. Default: one use valid 1 h, a batch (2+) valid 24 h.
+// days (1-3650) overrides the expiry; never / unlimited need understood=true because anyone holding the token can enrol a machine.
 // Only the hash is stored, the raw token is returned once.
 func (s *Server) handleNewEnrollToken(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Uses  int    `json:"uses"`
-		Label string `json:"label"`
+		Uses       int    `json:"uses"`
+		Label      string `json:"label"`
+		Days       int    `json:"days"`
+		Never      bool   `json:"never"`
+		Unlimited  bool   `json:"unlimited"`
+		Understood bool   `json:"understood"`
 	}
 	readJSON(r, &in)
+	if (in.Never || in.Unlimited) && !in.Understood {
+		http.Error(w, "tick \"I understand\" first", 400)
+		return
+	}
 	if in.Uses < 1 {
 		in.Uses = 1
 	}
 	if in.Uses > 500 {
 		in.Uses = 500
+	}
+	if in.Unlimited {
+		in.Uses = unlimitedUses
 	}
 	if len(in.Label) > 60 {
 		in.Label = in.Label[:60]
@@ -40,11 +58,21 @@ func (s *Server) handleNewEnrollToken(w http.ResponseWriter, r *http.Request) {
 	if in.Uses > 1 {
 		hours = 24
 	}
+	if in.Days > 3650 {
+		in.Days = 3650
+	}
+	if in.Days > 0 {
+		hours = in.Days * 24
+	}
+	exp := time.Now().Add(time.Duration(hours) * time.Hour).Unix()
+	if in.Never {
+		exp = neverExpires
+	}
 	tok := randToken(24)
 	s.db.Exec(`INSERT INTO enroll_tokens(token_hash,expires,created_by,max_uses,label) VALUES(?,?,?,?,?)`,
-		hashToken(tok), time.Now().Add(time.Duration(hours)*time.Hour).Unix(), user(r), in.Uses, in.Label)
-	s.audit(user(r), "enroll-token.create", fmt.Sprintf("%d use(s), valid %dh, label %q", in.Uses, hours, in.Label), clientIP(r))
-	writeJSON(w, 200, map[string]any{"token": tok, "uses": in.Uses, "expiresInMinutes": hours * 60})
+		hashToken(tok), exp, user(r), in.Uses, in.Label)
+	s.audit(user(r), "enroll-token.create", fmt.Sprintf("%d use(s), expires %d (never=%v), label %q", in.Uses, exp, in.Never, in.Label), clientIP(r))
+	writeJSON(w, 200, map[string]any{"token": tok, "uses": in.Uses, "expiresInMinutes": hours * 60, "never": in.Never})
 }
 
 // handleEnrollTokens lists tokens that can still be used (never the secret).
@@ -60,7 +88,7 @@ func (s *Server) handleEnrollTokens(w http.ResponseWriter, r *http.Request) {
 		var id, uses, max, exp int64
 		var label, by string
 		rows.Scan(&id, &label, &uses, &max, &exp, &by)
-		out = append(out, map[string]any{"id": id, "label": label, "uses": uses, "maxUses": max, "expires": exp, "createdBy": by})
+		out = append(out, map[string]any{"id": id, "label": label, "uses": uses, "maxUses": max, "expires": exp, "never": exp >= neverExpires, "unlimited": max >= unlimitedUses, "createdBy": by})
 	}
 	writeJSON(w, 200, out)
 }
@@ -135,7 +163,7 @@ func (s *Server) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 		old.disconn() // a newer connection replaces the old one
 	}
 	s.liveState[id] = l
-	if sameHost(clientIP(r)) {
+	if ip := clientIP(r); sameHost(ip) || addressedTo(r.Host, ip) {
 		s.hostID = id
 	}
 	s.mu.Unlock()
@@ -162,7 +190,11 @@ func (s *Server) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 			if len(d) > 300 {
 				d = d[len(d)-300:]
 			}
-			s.db.Exec(`UPDATE machines SET rd_state=?,rd_detail=?,rd_time=? WHERE id=?`, m.Result.State, d, now(), id)
+			if m.Result.State == "running" { // keep the last failure reason visible while a retry runs
+				s.db.Exec(`UPDATE machines SET rd_state=?,rd_time=? WHERE id=?`, m.Result.State, now(), id)
+			} else {
+				s.db.Exec(`UPDATE machines SET rd_state=?,rd_detail=?,rd_time=? WHERE id=?`, m.Result.State, d, now(), id)
+			}
 			s.audit("agent", "rustdesk."+m.Result.State, id, "")
 		case m.Type == "hello" && m.Hello != nil:
 			l.hello = *m.Hello
@@ -189,7 +221,7 @@ func (s *Server) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 				if task.Kind == "rdpassword" {
 					run = "pwrunning"
 				}
-				s.db.Exec(`UPDATE machines SET rd_state=?,rd_detail='',rd_time=? WHERE id=?`, run, now(), id)
+				s.db.Exec(`UPDATE machines SET rd_state=?,rd_time=? WHERE id=?`, run, now(), id)
 			}
 		case m.Type == "stats" && m.Stats != nil:
 			l.stats = *m.Stats
@@ -418,7 +450,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	var alerts int
-	s.db.QueryRow(`SELECT COUNT(*) FROM alert_state a LEFT JOIN machines m ON m.id=a.machine WHERE a.firing=1 AND a.ack<>a.since AND (a.machine='global' OR m.revoked=0)`).Scan(&alerts)
+	s.db.QueryRow(`SELECT COUNT(*) FROM alert_state a LEFT JOIN machines m ON m.id=a.machine WHERE a.firing=1 AND a.ack<>a.since AND NOT `+muteSQL+` AND (a.machine='global' OR m.revoked=0)`, now()).Scan(&alerts)
 	writeJSON(w, 200, map[string]int{"machines": total, "online": online, "offline": total - online, "attention": attention, "outOfDate": old, "alerts": alerts})
 }
 
@@ -457,6 +489,16 @@ func sameHost(ip string) bool {
 		}
 	}
 	return false
+}
+
+// addressedTo: the agent dials the very IP it connects from (Docker hides the host's own
+// address from sameHost, but the Host header still says it).
+func addressedTo(host, ip string) bool {
+	h, _, err := net.SplitHostPort(host)
+	if err != nil {
+		h = host
+	}
+	return net.ParseIP(h) != nil && net.ParseIP(h).Equal(net.ParseIP(ip))
 }
 
 // backupOmitted: the machine is switched off for backups (setting backup_omit).

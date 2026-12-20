@@ -1,0 +1,8 @@
+{"id":"backup-verify","name":"Backup, then verify","about":"Every night runs a backup script, then a check script, and tells you the result. Pick both scripts and the machines.",
+"doc":{"nodes":[
+{"id":"t","type":"trigger.schedule","x":40,"y":60,"cfg":{"kind":"daily","at":"02:00","weekday":1,"hours":6}},
+{"id":"b","type":"action.script","x":280,"y":60,"cfg":{"script":"","param":"","targets":[]}},
+{"id":"v","type":"action.script","x":520,"y":60,"cfg":{"script":"","param":"","targets":[]}},
+{"id":"ok","type":"action.telegram","x":760,"y":20,"cfg":{"text":"Backup done and checked.","channel":""}},
+{"id":"bad","type":"action.telegram","x":520,"y":200,"cfg":{"text":"Backup or its check failed. Look at the run.","channel":""}}],
+"edges":[{"from":"t","out":"next","to":"b"},{"from":"b","out":"ok","to":"v"},{"from":"b","out":"fail","to":"bad"},{"from":"v","out":"ok","to":"ok"},{"from":"v","out":"fail","to":"bad"}]}}

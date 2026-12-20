@@ -2,12 +2,16 @@ package server
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
 // Faked Veeam PowerShell answer (what veeamScript prints), no real Veeam needed.
 func TestVeeamStatus(t *testing.T) {
 	s := testServer(t)
+	if r := s.veeamReason(s.veeamSnap()); !strings.Contains(r, "not read Veeam yet") { // before the first read
+		t.Fatalf("reason before first poll: %q", r)
+	}
 	now0 := now()
 	fail, down := false, false
 	s.veeamExec = func(string) (string, error) {
@@ -65,6 +69,9 @@ func TestVeeamStatus(t *testing.T) {
 	}
 	if !fired {
 		t.Fatal("unreachable Veeam must fire veeam-api")
+	}
+	if r := s.veeamReason(s.veeamSnap()); !strings.Contains(r, "not found") {
+		t.Fatalf("reason after failed read: %q", r)
 	}
 }
 

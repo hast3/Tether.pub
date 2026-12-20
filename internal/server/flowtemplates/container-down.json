@@ -1,0 +1,8 @@
+{"id":"container-down","name":"Restart a container if it stops","about":"When a Docker container stops, asks you, then restarts it. Pick the machine and the container name.",
+"doc":{"nodes":[
+{"id":"t","type":"trigger.service","x":40,"y":60,"cfg":{"kind":"docker","name":"","event":"stopped","every":2,"targets":[]}},
+{"id":"q","type":"logic.approval","x":280,"y":60,"cfg":{"channel":"","text":"A container stopped. Restart it?","minutes":30}},
+{"id":"s","type":"action.service","x":520,"y":60,"cfg":{"kind":"docker","name":"","op":"restart","mode":"automatic","targets":[]}},
+{"id":"ok","type":"action.telegram","x":760,"y":20,"cfg":{"text":"Container restarted.","channel":""}},
+{"id":"bad","type":"action.telegram","x":760,"y":160,"cfg":{"text":"The container would not restart.","channel":""}}],
+"edges":[{"from":"t","out":"next","to":"q"},{"from":"q","out":"next","to":"s"},{"from":"s","out":"ok","to":"ok"},{"from":"s","out":"fail","to":"bad"}]}}

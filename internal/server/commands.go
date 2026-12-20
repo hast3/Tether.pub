@@ -17,7 +17,11 @@ import (
 // (session cookie) or an API token that an admin created may do it; every run is audited.
 
 // authedOrToken accepts either a session or "Authorization: Bearer <api token>".
-func (s *Server) authedOrToken(h http.HandlerFunc) http.HandlerFunc {
+func (s *Server) authedOrToken(h http.HandlerFunc) http.HandlerFunc { return s.authedOrScope("", h) }
+
+// authedOrScope: a token passes only on routes of its own scope ("" = the normal command tokens), so an
+// "enroll" token can make enroll tokens and nothing else, and cannot run commands.
+func (s *Server) authedOrScope(scope string, h http.HandlerFunc) http.HandlerFunc {
 	session := s.authed(h)
 	return func(w http.ResponseWriter, r *http.Request) {
 		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -26,8 +30,13 @@ func (s *Server) authedOrToken(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		var name string
-		err := s.db.QueryRow(`SELECT name FROM api_tokens WHERE token_hash=? AND revoked=0`, hashToken(tok)).Scan(&name)
+		err := s.db.QueryRow(`SELECT name FROM api_tokens WHERE token_hash=? AND revoked=0 AND scope=?`, hashToken(tok), scope).Scan(&name)
 		if err != nil {
+			var n int
+			if s.db.QueryRow(`SELECT 1 FROM api_tokens WHERE token_hash=? AND revoked=0 AND scope='read'`, hashToken(tok)).Scan(&n) == nil {
+				http.Error(w, "this token is read-only", 403)
+				return
+			}
 			s.audit("token", "token.fail", "bad or revoked token", clientIP(r))
 			http.Error(w, "unauthorized", 401)
 			return
@@ -178,19 +187,19 @@ func (s *Server) handleCommand(w http.ResponseWriter, r *http.Request) {
 // API tokens: created and revoked by a signed-in admin; the value is shown once, only its hash is kept.
 
 func (s *Server) handleNewToken(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Name string }
-	if !readJSON(r, &in) || strings.TrimSpace(in.Name) == "" || len(in.Name) > 40 {
-		http.Error(w, "bad request: need a short name", 400)
+	var in struct{ Name, Scope string }
+	if !readJSON(r, &in) || strings.TrimSpace(in.Name) == "" || len(in.Name) > 40 || (in.Scope != "" && in.Scope != "enroll" && in.Scope != "docs" && in.Scope != "read") {
+		http.Error(w, `bad request: need a short name (scope is empty, "enroll", "docs" or "read")`, 400)
 		return
 	}
 	tok, id := "tth_"+randToken(32), randToken(6)
-	s.db.Exec(`INSERT INTO api_tokens(id,name,token_hash,created) VALUES(?,?,?,?)`, id, strings.TrimSpace(in.Name), hashToken(tok), now())
-	s.audit(user(r), "token.create", in.Name+" ("+id+")", clientIP(r))
+	s.db.Exec(`INSERT INTO api_tokens(id,name,token_hash,created,scope) VALUES(?,?,?,?,?)`, id, strings.TrimSpace(in.Name), hashToken(tok), now(), in.Scope)
+	s.audit(user(r), "token.create", in.Name+" ("+id+") scope "+in.Scope, clientIP(r))
 	writeJSON(w, 200, map[string]string{"id": id, "name": in.Name, "token": tok})
 }
 
 func (s *Server) handleTokens(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(`SELECT id,name,created,last_used FROM api_tokens WHERE revoked=0 ORDER BY created`)
+	rows, err := s.db.Query(`SELECT id,name,created,last_used,scope FROM api_tokens WHERE revoked=0 ORDER BY created`)
 	if err != nil {
 		http.Error(w, "error", 500)
 		return
@@ -198,10 +207,10 @@ func (s *Server) handleTokens(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var id, name string
+		var id, name, scope string
 		var c, u int64
-		rows.Scan(&id, &name, &c, &u)
-		out = append(out, map[string]any{"id": id, "name": name, "created": c, "lastUsed": u})
+		rows.Scan(&id, &name, &c, &u, &scope)
+		out = append(out, map[string]any{"id": id, "name": name, "created": c, "lastUsed": u, "scope": scope})
 	}
 	writeJSON(w, 200, out)
 }

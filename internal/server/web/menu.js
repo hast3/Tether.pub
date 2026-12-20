@@ -1,21 +1,47 @@
 "use strict";
-// Header: a tab bar for the main pages (NAV_TABS), plus a menu button that opens a drawer from the right with the rest (MENU).
+// Header: four sections by job (NAV_SECTIONS); the active section's pages show as a second row of tabs (#subnav),
+// with one line saying what the page is for. A menu button opens a drawer from the right with the rest (MENU).
+// Routes (#overview, #updates, ...) are unchanged.
 
 // Placeholder page names, the one place to rename them. Not built yet: patching, map.
 const NAV = { overview: "Overview", machines: "Endpoints", storage: "Storage", network: "Network", hosts: "Hosts", backups: "Backups", patching: "Patching", map: "Map" };
-const NAV_TABS = [["overview", NAV.overview], ["machines", NAV.machines], ["storage", NAV.storage], ["network", NAV.network], ["updates", "Updates"], ["hypervisors", NAV.hosts], ["backups", NAV.backups], ["kb", "Knowledge"], ["links", "Links"], ["alerts", "Alerts"], ["automations", "Automations"], ["scripts", "Scripts"]];
+const NAV_SECTIONS = [
+  ["Monitor", [["overview", NAV.overview], ["machines", NAV.machines], ["alerts", "Alerts"]]],
+  ["Infrastructure", [["hypervisors", NAV.hosts], ["storage", NAV.storage], ["network", NAV.network]]],
+  ["Maintain", [["updates", "Updates"], ["backups", NAV.backups], ["scripts", "Scripts"], ["automations", "Automations"]]],
+  ["Reference", [["kb", "Knowledge"], ["links", "Links"]]],
+];
+const PAGE_HELP = {
+  overview: "Everything at a glance: what is healthy and what needs a look.",
+  machines: "Every machine with an agent: live numbers, groups, commands, updates and drives.",
+  alerts: "What is wrong right now. Dismiss an alert or bring it back.",
+  hypervisors: "Your Proxmox, ESXi and Hyper-V hosts and the VMs on them.",
+  storage: "Your NAS and storage boxes: drives, volumes and shared folders. Read-only.",
+  network: "Your UniFi or OPNsense network: devices, internet and clients. Read-only.",
+  updates: "Install waiting updates on every machine, now or on a weekly schedule.",
+  backups: "Veeam jobs and backup folders: did the last backups work?",
+  scripts: "Saved commands you can run on one machine or many.",
+  automations: "Flows that run by themselves: a trigger, then steps like run a script or send a message.",
+  kb: "Your own notes about each server, app and network.",
+  links: "Bookmarks to the web pages of your servers and apps.",
+  audit: "Everything anyone changed or ran, newest first.",
+  tokens: "Keys that let other programs read from or write to Tether.",
+  about: "Tether's version, and Update now for the server itself.",
+  credentials: "Saved passwords and keys, stored encrypted. Show reveals one at a time.",
+  settings: "Where alerts are sent, when they start, and moving the whole server to another machine.",
+  password: "Change your sign-in password.",
+};
 const MENU = [
-  ["MORE"],
-  ["audit", "Audit log", "audit", () => go("audit")],
-  ["tokens", "API tokens", "tokens", () => go("tokens")],
-  ["about", "About", "update", () => go("about")],
-  ["PREFERENCES"],
-  ["themes", "Themes", "themes", () => openThemes()],
-  ["credentials", "Credentials", "key", () => go("credentials")],
+  ["ADMIN"],
   ["settings", "Settings", "settings", () => go("settings")],
+  ["credentials", "Credentials", "key", () => go("credentials")],
+  ["tokens", "API tokens", "tokens", () => go("tokens")],
+  ["audit", "Audit log", "audit", () => go("audit")],
+  ["about", "About and server update", "update", () => go("about")],
+  ["YOU"],
+  ["themes", "Themes", "themes", () => openThemes()],
   ["password", "Change password", "password", () => go("password")],
-  ["ACCOUNT"],
-  ["logout", "Sign out", "logout", async () => { await api("api/logout", {}); showLogin(); }],
+  ["logout", "Sign out", "logout", async () => { await api("api/logout", {}); navUser = null; showLogin(); }],
 ];
 const menuOpen = on => document.body.classList.toggle("hmenu", on);
 
@@ -27,9 +53,43 @@ function setNav(active) {
   drawer.replaceChildren(...MENU.map(([id, label, icon, fn]) => fn
     ? h("button", { class: id === active ? "on" : "", onclick: () => { menuOpen(false); fn(); } }, ic(icon, 18), label)
     : h("div", { class: "dsec" }, id)));
-  const tabs = h("div", { id: "tabs", role: "tablist" }, ...NAV_TABS.map(([id, label]) => h("button", { class: "tab" + (id === active ? " on" : ""), role: "tab", "aria-selected": String(id === active), onclick: () => go(id) }, label)));
-  nav.replaceChildren(tabs, h("button", { id: "moreBtn", class: "link lbl", "aria-label": "Menu", "aria-expanded": "false", onclick: e => { e.stopPropagation(); menuOpen(!document.body.classList.contains("hmenu")); } }, ic("menu", 22)));
-  tabs.querySelector(".on")?.scrollIntoView({ inline: "center", block: "nearest" });
+  const sec = NAV_SECTIONS.find(([, pages]) => pages.some(([id]) => id === active)); // menu pages (audit, settings...) belong to no section
+  const tab = (on, label, fn) => h("button", { class: "tab" + (on ? " on" : ""), role: "tab", "aria-selected": String(on), onclick: fn }, label);
+  nav.replaceChildren(h("div", { id: "tabs", role: "tablist", "aria-label": "Sections" }, ...NAV_SECTIONS.map(s => tab(s === sec, s[0], () => go(s[1][0][0])))),
+    h("button", { id: "moreBtn", class: "link lbl", "aria-label": "Menu", "aria-expanded": "false", onclick: e => { e.stopPropagation(); menuOpen(!document.body.classList.contains("hmenu")); } }, ic("menu", 22)));
+  const sub = document.getElementById("subnav");
+  sub.replaceChildren(h("div", { class: "pins" }), sec ? h("div", { class: "subtabs", role: "tablist", "aria-label": sec[0] }, ...sec[1].map(([id, label]) => tab(id === active, label, () => go(id)))) : null,
+    PAGE_HELP[active] ? h("div", { class: "pagehelp mute" }, PAGE_HELP[active], " ", h("button", { class: "link pinbtn" })) : null);
+  drawPins(active);
+  sub.querySelector(".subtabs .on")?.scrollIntoView({ inline: "center", block: "nearest" });
+}
+
+// Pinned pages: a row of shortcuts above the page tabs, chosen with Pin on any page, remembered per user on this device.
+let navUser = null; // set from api/me on first draw; cleared on sign-out
+const PAGE_NAMES = Object.fromEntries([...NAV_SECTIONS.flatMap(s => s[1]), ...MENU.filter(m => m[3]).map(m => [m[0], m[1]])]);
+const pinKey = () => "tether-pins-" + navUser;
+const getPins = () => { try { return JSON.parse(localStorage.getItem(pinKey()) || "[]").filter(id => PAGE_NAMES[id]); } catch { return []; } };
+const setPins = p => { try { localStorage.setItem(pinKey(), JSON.stringify(p)); } catch { /* private mode: not remembered */ } };
+const PIN_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5" fill="none"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+function drawPins(active) {
+  if (navUser === null) { navUser = ""; api("api/me").then(m => { navUser = m.user || ""; drawPins(active); }, () => { navUser = null; }); return; }
+  const sub = document.getElementById("subnav"), pins = getPins(), row = sub.querySelector(".pins"), btn = sub.querySelector(".pinbtn");
+  const move = (i, d) => { const p = getPins(); [p[i], p[i + d]] = [p[i + d], p[i]]; setPins(p); drawPins(active); };
+  if (row) row.replaceChildren(...(pins.length ? [h("span", { class: "mute" }, "Pinned:")] : []), ...pins.map((id, i) => h("span", { class: "pin" + (id === active ? " on" : "") },
+    i ? h("button", { class: "link", title: "Move left", "aria-label": "Move " + PAGE_NAMES[id] + " left", onclick: () => move(i, -1) }, "â€¹") : null,
+    h("button", { class: "link", onclick: () => go(id) }, PAGE_NAMES[id]))));
+  // a section heading holding a pinned page opens that page (the first pinned one)
+  document.querySelectorAll("#tabs .tab").forEach((b, k) => {
+    const first = pins.find(id => NAV_SECTIONS[k][1].some(([p]) => p === id));
+    b.onclick = () => go(first || NAV_SECTIONS[k][1][0][0]);
+  });
+  // the tilted pin sits on the page tab itself (lower row), not on the section heading
+  const sec = NAV_SECTIONS.find(s => s[1].some(([p]) => p === active));
+  sec?.[1].forEach(([id], k) => { const b = sub.querySelectorAll(".subtabs > *")[k]; if (!b) return; b.querySelector(".tpin")?.remove();
+    if (pins.includes(id)) { const s = h("span", { class: "tpin", title: "Pinned page" }); s.innerHTML = PIN_SVG; b.append(s); } });
+  if (btn) { const on = pins.includes(active); btn.textContent = on ? "Unpin this page" : "Pin this page";
+    btn.title = on ? "Remove it from the Pinned row" : "Add it to the Pinned row at the top, one click from any page";
+    btn.onclick = () => { setPins(on ? pins.filter(id => id !== active) : [...pins, active]); drawPins(active); }; }
 }
 document.getElementById("hscrim").onclick = () => menuOpen(false);
 addEventListener("keydown", e => { if (e.key === "Escape") menuOpen(false); });
@@ -37,7 +97,7 @@ addEventListener("keydown", e => { if (e.key === "Escape") menuOpen(false); });
 function openThemes() {
   const cur = document.documentElement.dataset.theme || "auto";
   const dlg = h("dialog", {}, h("div", { class: "bar-row" }, h("strong", {}, "Themes"), h("button", { class: "link", onclick: () => dlg.close() }, "Close")),
-    h("div", { class: "mute" }, "Your choice is remembered on this device."), h("div", { class: "tgrid" }));
+    h("div", { class: "mute" }, "Your choice is remembered on this device."), h("label", { class: "xmas-opt" }, h("input", { type: "checkbox", checked: xmasOn(), onchange: e => xmasSet(e.target.checked) }), " Xmas Mode"), h("div", { class: "tgrid" }));
   const grid = dlg.querySelector(".tgrid");
   const draw = () => {
     const now = document.documentElement.dataset.theme || "auto";
@@ -104,7 +164,7 @@ async function showSettings() {
       ok.textContent = "Saved.";
     } catch (e) { err.textContent = e.message; }
   };
-  app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Settings")), await notifyCards(), form, await recoveryCard());
+  app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "Settings")), await notifyCards(), form, await recoveryCard(), await transferCard());
 }
 
 // ---- About: version, and "Update now" for the Docker install (asks the updater service, see selfupdate.go) ----
@@ -113,7 +173,7 @@ async function showAbout() {
   setNav("about"); clearInterval(timer);
   let v = await api("api/updater"), busy = false;
   const msg = h("div", { class: "mute" }), line = h("p", {}), btn = h("button", { class: "primary" }, "Update now");
-  const TEXT = { checking: "Checking for an update…", uptodate: "Up to date.", updating: "Updating… the server restarts for about a minute, then this page reloads.", done: "Updated. Reloading…" };
+  const TEXT = { checking: "Checking for an updateâ€¦", uptodate: "Up to date.", updating: "Updatingâ€¦ the server restarts for about a minute, then this page reloads.", done: "Updated. Reloadingâ€¦" };
   const show = st => { msg.textContent = st.startsWith("failed:") ? "Update failed: " + (st.slice(7) || "see the updater log") : TEXT[st] || ""; };
   const draw = () => {
     line.textContent = v.state === "new" ? "Update available: v" + v.latest : v.state === "current" ? "Up to date (v" + v.version + ")" : "Can't check right now";
@@ -133,8 +193,9 @@ async function showAbout() {
     try { await api("api/updater/run", {}); poll(); } catch (e) { msg.textContent = e.message; busy = false; draw(); }
   };
   draw();
-  timer = setInterval(async () => { if (busy) return; try { v = await api("api/updater"); } catch { v.state = "unknown"; } draw(); }, 60000);
+  timer = setInterval(async () => { if (busy) return; const was = v.updater; try { v = await api("api/updater"); } catch { v.state = "unknown"; } if (v.updater !== was) return showAbout(); draw(); }, 60000);
   app.replaceChildren(h("div", { class: "card" }, h("h2", {}, "About Tether"), h("p", {}, "Version " + v.version),
-    v.docker ? h("div", {}, line, btn, msg)
-      : h("p", { class: "mute" }, "Manual update only: this server is not running the Docker updater. See docs/install/upgrade-server.md.")));
+    v.updater === "no" ? h("p", { class: "mute" }, "Manual update only: this server is not running the Docker updater. See docs/install/upgrade-server.md.")
+      : v.updater === "checking" ? h("p", { class: "mute" }, "Checking the updaterâ€¦ (no heartbeat from it yet; this page rechecks every minute)")
+      : h("div", {}, line, btn, msg)));
 }

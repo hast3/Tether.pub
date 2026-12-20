@@ -1,0 +1,6 @@
+{"id":"morning-wake","name":"Wake machines in the morning","about":"Every morning sends a wake-on-LAN signal to a machine. Copy the Wake step for each extra machine, each with its MAC address.",
+"doc":{"nodes":[
+{"id":"t","type":"trigger.schedule","x":40,"y":60,"cfg":{"kind":"daily","at":"07:00","weekday":1,"hours":6}},
+{"id":"w","type":"action.wake","x":280,"y":60,"cfg":{"mac":"","targets":[]}},
+{"id":"bad","type":"action.telegram","x":520,"y":100,"cfg":{"text":"Could not send the wake signal.","channel":""}}],
+"edges":[{"from":"t","out":"next","to":"w"},{"from":"w","out":"fail","to":"bad"}]}}

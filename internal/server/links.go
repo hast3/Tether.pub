@@ -111,7 +111,7 @@ func (s *Server) handleDeleteLink(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
-// The Links tile layout, one for the whole site: {"groups":[{"name":"Hypervisors","keys":["<link id>","npm:<host id>"]}]}.
+// The Links tile layout, one for the whole site: {"groups":[{"name":"Hypervisors","keys":["<link id>","npm:<host id>"]}],"p":{"<key>":[x,y]}}; p is the free-form canvas spot of each tile.
 // A link missing from it shows at the end of its own group. Reset deletes it.
 const linksLayoutKey = "links_layout"
 
@@ -122,10 +122,21 @@ func (s *Server) handleLinksLayout(w http.ResponseWriter, r *http.Request) {
 			Name string   `json:"name"`
 			Keys []string `json:"keys"`
 		} `json:"groups"`
+		P map[string][]int `json:"p,omitempty"` // free-form canvas spots {key:[x,y]}
 	}
 	if json.NewDecoder(r.Body).Decode(&doc) != nil || doc.Groups == nil {
 		http.Error(w, "that is not a Links layout (needs groups)", 400)
 		return
+	}
+	if len(doc.P) > 2000 {
+		http.Error(w, "too many tile positions", 400)
+		return
+	}
+	for _, v := range doc.P {
+		if len(v) != 2 || v[0] < 0 || v[1] < 0 || v[0] > 20000 || v[1] > 100000 {
+			http.Error(w, "a tile position must be [x,y] and not negative", 400)
+			return
+		}
 	}
 	b, _ := json.Marshal(doc) // re-encoded so only known fields are stored
 	s.db.Exec(`INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, linksLayoutKey, string(b))

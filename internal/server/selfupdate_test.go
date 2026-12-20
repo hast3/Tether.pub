@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestUpdaterNowOnlyWithDockerUpdater(t *testing.T) {
@@ -16,6 +17,7 @@ func TestUpdaterNowOnlyWithDockerUpdater(t *testing.T) {
 		s.handleUpdaterRun(w, httptest.NewRequest("POST", "/api/updater/run", nil))
 		return w.Code
 	}
+	startedAt = time.Now().Add(-time.Hour) // a long-running server
 	if run() != 409 {
 		t.Fatal("without an updater heartbeat the button must refuse")
 	}
@@ -39,6 +41,21 @@ func TestUpdaterNowOnlyWithDockerUpdater(t *testing.T) {
 	s.handleUpdaterGet(w, httptest.NewRequest("GET", "/api/updater", nil))
 	if !strings.Contains(w.Body.String(), `"state":"unknown"`) {
 		t.Fatal(w.Body.String())
+	}
+	// a heartbeat 5 minutes old (updater rebuilding) is "checking", not "manual"; a fresh server with none is "checking"
+	hb := filepath.Join(s.dir, ".updater-alive")
+	old := time.Now().Add(-5 * time.Minute)
+	os.Chtimes(hb, old, old)
+	if s.updaterState() != "checking" {
+		t.Fatal("stale heartbeat:", s.updaterState())
+	}
+	os.Remove(hb)
+	if s.updaterState() != "no" {
+		t.Fatal("no heartbeat on an old server:", s.updaterState())
+	}
+	startedAt = time.Now()
+	if s.updaterState() != "checking" {
+		t.Fatal("no heartbeat on a new server:", s.updaterState())
 	}
 	// not reachable without a session
 	w = httptest.NewRecorder()

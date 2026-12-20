@@ -1,5 +1,171 @@
 # Release notes
 
+## 0.2.83
+- About page no longer claims "Manual update only" when the updater simply has not reported in yet. The page used to decide once, from a heartbeat that had to be under 30 seconds old, so a server that had just started, or an updater being rebuilt, was shown as having no updater even though it then updated. Now a heartbeat under 3 minutes old counts as running, a missing or recent-but-stale one shows "Checking the updater...", and the manual wording only appears after 15 minutes of silence on a server that has been up for 3. The page rechecks every minute and changes by itself.
+
+## 0.2.82
+- Docs: new page [what each login can do](docs/hypervisor-privileges.md) for ESXi, Proxmox, Hyper-V and KVM; Hyper-V actions, KVM, ESXi Health and Edit this VM, Proxmox clone and Task log described in hypervisors.md and the README. No behaviour change.
+
+## 0.2.81
+- Hosts: an icon on every host-type tab and tool tab (VMs, template, ISOs, Networking, Health, Community Scripts, KVM and the rest).
+
+## 0.2.80
+- Hosts: new host type KVM (libvirt) over SSH with fixed virsh commands. Shows the VMs (state, CPUs, memory) and offers power on/off, shut down, restart, reset, pause, snapshots (create, revert, delete). The host SSH key is pinned on first connection; a changed key is refused. VM and snapshot names are only used if they match a safe pattern and virsh lists them. Group 8. Tested against a fake SSH only, never a real KVM host. Not built: CPU/memory/disk edits, cloning, a CPU percentage per VM.
+
+## 0.2.79
+- Hosts, Hyper-V: VM actions (turn on the actions login on the host): power on, shut down, restart, power off, reset, save (suspend), checkpoints (create, revert, delete, delete all), CPU, startup memory, grow a disk (the last four need the VM off). Storage tab (volumes, free space, virtual disks) and Networks tab (switches, VM adapters, VLAN), both read only. Group 7. Tested against a fake WinRM only, never a real Hyper-V host. Names are passed as data and matched exactly.
+
+## 0.2.78
+- Hosts, Proxmox: New VM from template (a full copy; name, memory, CPUs, storage, power on; no first-boot hostname or IP, that needs cloud-init), Node status (uptime, version, load, swap, cluster quorum), Networks (read only), Task log (last tasks per node). Group 6. Tested on mocked Proxmox answers only, never against a real Proxmox.
+
+## 0.2.77
+- Hosts, ESXi: an "Edit this VM" section: rename, notes, cores per socket, hot-add memory and CPU, detach a disk (the file stays on the datastore), remove from the host's list (files kept), delete the VM and its files. Most need the VM powered off; all are LAN only with the typed-name confirm. Group 5. Simulator-tested only. Not built: CPU/memory reservations, limits and shares.
+
+## 0.2.76
+- Hosts, ESXi: a Health tab. Per host: version, uptime, maintenance mode, status colour, active alarms. Datastores: free space, accessible or not, thin-provisioning overcommit. VMs that need a look (question pending, Tools not running, guest disk over 90% full, active alarm). Recent warnings and errors. Read-only login. Group 4. Simulator-tested only (the simulator has no real alarms or events to show).
+
+## 0.2.75
+- Hosts, ESXi: snapshots with a description, optional memory and quiesce (running VM only), Delete all snapshots, and Suspend. A VM with snapshots older than 7 days gets an "old snapshot" badge in the list. Group 3 of the hypervisor list. Tested on the ESXi simulator only.
+
+## 0.2.74
+- Hosts, Proxmox: a new "Community Scripts" page with the Proxmox VE Community Scripts library (814 scripts: containers, VMs, host tools, add-ons). Search, category and kind filters, a description, default resources and notes per script, and Run. Run shows the exact command, then needs a tap on "Yes, run it on <host>", and shows live output with a Stop button. It runs over SSH as root, so save an SSH login (root) for the Proxmox host once on that page; the host key is pinned on first use and a changed key is refused. Tether fetches only from github.com/community-scripts/ProxmoxVE (pinned) and every run is in the audit log. New flow step "Community script" (needs an Ask first step). Scripts run unattended with their defaults, with no keyboard input. Left out: scripts the library lists but has no file for (89) and the Turnkey group. Tested on a mock Proxmox (a mock SSH host and a mock library site) only, not on a real host.
+
+## 0.2.73
+- Hosts page: a visible row of tabs per hypervisor type (ESXi, Proxmox, Hyper-V, SNMP) and, under it, that type's tool pages: VMs, New VM from template, ISO files, Networking. Only what the type supports shows. The "..." menu now only holds Turn on/off VM actions and Remove host. Phone friendly (44 px tabs that wrap).
+
+## 0.2.72
+- Hosts, ESXi: put an ISO in a VM's CD drive or eject it (a drive is added if there is none), browse ISO files and upload one (never overwrites), turn a powered-off VM into a template and back, clone with a hostname and fixed IP (Linux guests with open-vm-tools), and clone a running VM. Also fixes network-card connect/add from 0.2.71, which the server did not pass through. Tested on the ESXi simulator, not on a real host. New privileges: see docs/hypervisor-privileges.md.
+
+## 0.2.71
+- Hosts, ESXi: connect or disconnect a VM network card, add a new network card, and a read-only Networking picture of each host (switches, port groups with VLAN, physical cards with link, VMkernel addresses). Tether never edits a vSwitch or port group. Tested on the ESXi simulator, not on a real host. Privileges: see docs/hypervisor-privileges.md (nothing new).
+
+## 0.2.70
+- Menu: the pin now sits, tilted, on the pinned page's tab in the lower row instead of on the section heading. A section heading with a pinned page still opens it.
+
+## 0.2.69
+- Hosts: the Show screen picture now works (it wrongly refused ESXi hosts). Checked on a real host.
+
+## 0.2.68
+- Hosts, Proxmox: VM actions now work on Proxmox with a separate API token login: start, shut down, restart, snapshots (including roll back), CPU, memory, grow a disk. Roles are in `docs/hypervisors.md`.
+- Hosts, VM actions (ESXi and Proxmox): new Power off now and Hard reset, a Show screen picture (ESXi host only) and an Open in the host's own page link. The VM panel shows only what the platform can do. Hard actions are LAN only, need the typed name and take a safety snapshot first on player-gated VMs. The ESXi login needs `VirtualMachine.Interact.ConsoleInteract` for the picture.
+
+## 0.2.67
+- Menu: a section heading that holds a pinned page now opens that page (the first pinned one) and shows a small pin. Unpin removes both at once.
+
+## 0.2.66
+- Hosts, VM actions: a new Network button shows each VM network card with its port group, MAC and connected state, and moves a card to another port group (typed name and a second OK, LAN only). This fixes "no network after clone", since a clone keeps the template's network. The `tether-ops` role needs two more privileges, `VirtualMachine.Config.EditDevice` and `Network.Assign`; `tools/esxi-ops-setup.sh` has them, an existing role needs them added.
+
+## 0.2.65
+- Hosts: datastores (ESXi) and storage (Proxmox) show used space, free space and whether they are reachable. Under 10% free the host tile turns to check and "Needs a look" says which datastore; under 5% free, or not reachable, it turns to failing. ESXi also shows when thin disks could outgrow the datastore. Proxmox storage is checked on a mock only.
+
+## 0.2.64
+- Hosts, VM actions: snapshots now show when they were taken, their size and description, and each has a **Revert** button (typed name and a second OK, LAN only, safety snapshot first on player-gated VMs). The `tether-ops` role needs one more privilege, `VirtualMachine.State.RevertToSnapshot`; `tools/esxi-ops-setup.sh` has it, an existing role needs it added.
+
+## 0.2.63
+- Enrol tokens: Download agent now has a Custom token section. Pick an expiry (days, custom days or never) and optional unlimited uses, for VM templates. Never-expiring or unlimited tokens show a warning and need "I understand" first. The list shows "never expires" and each token can be revoked.
+
+## 0.2.62
+- Arrange now sticks on Links and Endpoints, with groups on or off. Groups can be moved (drag the grip, or the up/down buttons) and tiles move inside their group. Both orders survive a reload and a deploy, and a phone sees the same order. Sort: name is moved once to My order so your arranged order shows on every device.
+
+## 0.2.61
+- Links: click the lock on a tile for certificate details (expiry date, days left, issuer and NPM host when known, Open in NPM); the tile shows the days left next to the lock. Each tile shows its machine: yours (with Clear link), the one matched by address, or a Pick machine button. Arrange now says how it works.
+
+## 0.2.60
+- Endpoints cards: new optional **Links** field. A card shows up to 3 icon buttons for the links tied to that machine (+N opens the list; a phone shows just a count). A link with no machine chosen is matched by address when exactly one machine has that IP or name; your own choice always wins. Tick it under Customize cards.
+
+## 0.2.59
+- VM icon buttons: Power/Shut down, Restart, CPUs, Memory and Disk each open only their own action (with the type-the-VM-name confirm). The panel has an **All actions** button for the full view, which also has snapshots.
+
+## 0.2.57
+- Pinned pages: **Pin this page** (next to each page's help line) adds it to a Pinned row above the page tabs, one click from anywhere. The ‹ arrow moves a pin left; Unpin removes it. Remembered per user on each device.
+
+## 0.2.56
+- Updates page: new **Update all machines** button. Pick security only or all updates, see what will install, then one Install button. Restart stays a separate step. Ticking machines still works for picking your own.
+- Navigation: the 12 tabs are now four sections (Monitor, Infrastructure, Maintain, Reference), with that section's pages as a second row and one line under it saying what the page is for. All page links are unchanged.
+- Clearer button names: Arrange layout (Overview), Turn on/off VM actions and Remove host (Hosts), Check the file (import), Nginx Proxy Manager (Links), List/Install security updates (Updates). The menu is regrouped into Admin and You.
+- Fixed the About page's "Checking for an update..." text showing a broken character.
+
+## 0.2.55
+- Machine type "Automatic" now recognises virtual machines that the agent used to miss (Windows on VMware, Hyper-V or QEMU/KVM, and Linux on Proxmox/KVM, VMware, Xen, VirtualBox). It reads the BIOS maker and model; a machine it cannot tell stays "unknown".
+
+## 0.2.54
+- New API token type "Only for reading Knowledge and Credentials entries" (scope read): it can list Knowledge entries and Credentials (names only, never secret values) and nothing else; any write gets 403.
+
+## 0.2.53
+- New API token type "Only for writing Knowledge and Credentials entries" (scope docs): it can save entries and nothing else. It cannot read or reveal secrets, delete, run commands, reach machines, or make enroll tokens. Entries may name the machine by name instead of id.
+
+## 0.2.52
+- API tokens: a new token is shown in a selectable box (click selects all) with a Copy button that also works on plain http pages.
+
+## 0.2.51
+- API tokens list now has a Type column ("Run commands" or "Adding machines only"), so several tokens with the same name can be told apart.
+
+## 0.2.50
+- Tick boxes no longer stretch to the full width of the form: the "Only for adding machines" box on API tokens now sits on one line with its label (same fix for other tick boxes that had no size set).
+
+## 0.2.49
+- API tokens can now have an "Only for adding machines" scope. Such a token can create enroll tokens (so an agent can install the Tether agent on a new machine) and nothing else: it cannot run commands, and normal tokens still cannot make enroll tokens. Still blocked over the remote path.
+
+## 0.2.48
+- Remote control install on Linux: if apt cannot update (for example an end-of-life Ubuntu release such as 23.04), the card now says so in plain words.
+
+## 0.2.47
+- Remote control: when RustDesk cannot be installed on a machine, its card now says so and shows the last failure reason (it used to hide the button and say nothing). The Linux install now gives up on a stuck download or a busy package manager after at most 10 minutes instead of hanging, and a timed-out install no longer blocks later tries.
+
+## 0.2.46
+- The Tether-server logo now shows on the right card when the server runs in Docker: an agent that connects to the server by its own IP address counts as the server machine.
+
+## 0.2.45
+- Endpoints cards: the "..." button dots are now centred, and the machine that runs the Tether server shows a gently pulsing Tether logo in its card header.
+
+## 0.2.44
+- Export and import the whole server: Settings, Export server gives one password-protected file (users, machines, flows, saved credentials, settings, the key for saved credentials and the .env settings) that restores on any OS. A brand-new server offers Restore from an export on its sign-in page; a running one has Import an export, which saves a restore point first.
+
+## 0.2.43
+- Xmas Mode: a checkbox in the Themes dialog turns on a very light snowfall. It stays out of the way (clicks pass through), pauses when the tab is hidden, stays off under reduced-motion, and is remembered on this device.
+
+## 0.2.42
+- Icons: the Add link, Arrange, New note/script, Run and trash icons were black on dark themes and nearly invisible. They now use one shared light icon colour (the same as the open-in-new-tab button), the trash is a muted red, and Edit on a link tile is no longer dim.
+
+## 0.2.41
+- Knowledge: the category filter now works. Choosing App (or any category) shows only those notes, and All categories shows everything again. Before, only the search box reacted.
+
+## 0.2.40
+- Backups page: the Veeam "Not connected yet" box now says the real reason. Right after Tether restarts it has no Veeam data for about a minute, and the page used to call that "not connected". It now says the first read is still coming, or that the last read failed (with the reason), or that the Veeam machine is on the backup omit list.
+
+## 0.2.39
+- Alerts: Acknowledge (hide until it clears) and Mute (1 hour, 1 day, or until it comes back) on each alert, on the Alerts page and the Network "Needs a look" box. A muted alert sends no channel message and starts no "alert fired" flow, and is left out of the alert count. Muted items sit in a small "Muted" list with Unmute. Remembered across restarts. Firmware and health warnings have no alert behind them, so no buttons.
+
+## 0.2.38
+- Endpoints cards: Remote control and the virtual machine buttons (power, restart, CPUs, memory, disk) are now always on the card, in their own row at the bottom under the status and drives. The ... button only holds roles, groups and Customize this card. The online and agent icons have hover labels.
+
+## 0.2.37
+- Flows: starter templates. A new Templates button on the Automations page opens a ready flow you can edit before saving (it starts switched off): nightly patch and reboot, restart a container if it stops, disk full then clean-up, backup then verify, wake machines in the morning. Anything that restarts, reboots or cleans up has an Ask first step in front of it, and saving uses the same checks as any flow.
+
+## 0.2.36
+- Flows: new "Deploy stack" step. It puts a Docker Compose stack on a Linux machine (pick Uptime Kuma, Pi-hole, Jellyfin or Home Assistant, or paste your own file), starts it, waits until a health link answers (or every container is running) and, if that fails, puts the previous version back (a first deploy is stopped). It needs an Ask first step before it, like a reboot, or "Run without asking".
+
+## 0.2.35
+- Scripts: each script now has a Run history (grouped by machine: result, time, who). It records every run, by hand or from a flow.
+- Flows: a script marked risky now needs an Ask first step on every wire into it, like a reboot, or "Run without asking". Automations already moved into flows keep running as before.
+
+## 0.2.34
+- Flows: new "Ask first" step. It sends a Telegram message with Approve and Deny buttons and waits (default 60 minutes). Approve goes on; Deny or no answer cancels the run, and the run history says "denied" or "timed out". Only the Tether chat can answer, and the web page can answer too. Test runs never ask.
+- Flows: Reboot / shut down, Service stop or restart, and Install updates steps now need an Ask first step on every wire into them, or "Run without asking" ticked on that step (confirmed on Save and logged). A flow saved earlier without one refuses to run that step until you add it.
+
+## 0.2.33
+- Flows: new triggers Disk full, Alert fired, New agent and Webhook (a secret link, POST only).
+
+## 0.2.32
+- Links Arrange is free-form too: drag a tile anywhere; it snaps to a grid and to neighbouring tiles (with a guide line) and never overlaps (dropping on a tile moves it to the nearest free spot). The layout is saved on the server and shown read-only outside Arrange; each tile shows its group name. Search or a tag filter, and narrow screens, keep the grouped list with the arrow buttons. Reset layout goes back to the grouped list.
+
+## 0.2.31
+- Endpoints Arrange is free-form: drag a card anywhere; it snaps to a grid and to neighbouring cards (with a guide line), never overlaps (dropping on a card moves it to the nearest free spot), and the layout is saved on the server and shown read-only outside Arrange. Reset layout returns to the automatic grid. Narrow screens keep the arrow buttons.
+
+## 0.2.30
+- Endpoints cards are compact again: name, lock and status on the first lines, thin one-line CPU / memory / disk bars. Remote control, VM buttons, groups and roles, and Customize sit behind the ... button on each card.
+- Endpoints has Arrange (like Links): drag cards or use the arrows, saved on the server and shown as Sort: my order; Reset order undoes it.
+
 ## 0.2.29
 - The "Nginx" tag on a link now shows only when NPM says the link is behind it, not for every lock.
 

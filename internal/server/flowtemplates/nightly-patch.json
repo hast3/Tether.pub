@@ -1,0 +1,9 @@
+{"id":"nightly-patch","name":"Nightly patch and reboot","about":"Every night asks you, installs security updates, then restarts the machines. Pick the machines and the Telegram chat.",
+"doc":{"nodes":[
+{"id":"t","type":"trigger.schedule","x":40,"y":60,"cfg":{"kind":"daily","at":"03:00","weekday":1,"hours":6}},
+{"id":"q","type":"logic.approval","x":280,"y":60,"cfg":{"channel":"","text":"Install security updates and restart the machines now?","minutes":60}},
+{"id":"u","type":"action.updates","x":520,"y":60,"cfg":{"op":"install_security","name":"","targets":[]}},
+{"id":"r","type":"action.power","x":760,"y":60,"cfg":{"op":"reboot","targets":[],"confirmed":false}},
+{"id":"ok","type":"action.telegram","x":1000,"y":20,"cfg":{"text":"Patched and restarted.","channel":""}},
+{"id":"bad","type":"action.telegram","x":760,"y":200,"cfg":{"text":"Nightly patch and restart failed. Check the run.","channel":""}}],
+"edges":[{"from":"t","out":"next","to":"q"},{"from":"q","out":"next","to":"u"},{"from":"u","out":"ok","to":"r"},{"from":"u","out":"fail","to":"bad"},{"from":"r","out":"ok","to":"ok"},{"from":"r","out":"fail","to":"bad"}]}}

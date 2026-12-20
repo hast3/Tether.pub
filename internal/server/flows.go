@@ -63,6 +63,8 @@ type nodeOut struct {
 	Text     string    `json:"text"`
 	Stdout   string    `json:"stdout,omitempty"`
 	Machines []machRes `json:"machines,omitempty"`
+	Ref      string    `json:"ref,omitempty"`    // approval steps: the question's token
+	Answer   string    `json:"answer,omitempty"` // approval steps: approved, denied or timeout
 }
 type nodeRun struct {
 	State    string  `json:"state"` // running, waiting, ok, failed, skipped
@@ -196,6 +198,10 @@ func (s *Server) validateFlow(d flowDoc) (bad string, risky bool) {
 					return "no such machine", false
 				}
 			}
+		case "action.community":
+			if b := s.validateCommunity(c); b != "" {
+				return b, false
+			}
 		case "action.telegram":
 			t := cfgStr(c, "text")
 			if t == "" || len(t) > 1000 {
@@ -214,7 +220,12 @@ func (s *Server) validateFlow(d flowDoc) (bad string, risky bool) {
 			if n := cfgInt(c, "seconds"); n < 1 || n > 86400 {
 				return "a Wait step must be 1 second to 24 hours", false
 			}
-		case "action.service", "action.power", "action.wake", "action.updates", "trigger.service", "trigger.machine", "logic.machine":
+		case "trigger.disk", "trigger.alert":
+			if b := s.validateEventTrigger(n); b != "" {
+				return b, false
+			}
+		case "logic.approval":
+		case "action.service", "action.power", "action.wake", "action.updates", "action.compose", "trigger.service", "trigger.machine", "logic.machine":
 			if b := s.validateMachineNode(n); b != "" {
 				return b, false
 			}
@@ -270,7 +281,8 @@ func (s *Server) validateFlow(d flowDoc) (bad string, risky bool) {
 	if left > 0 {
 		return "wires must not make a loop", false
 	}
-	return "", risky
+	bad, noAsk := s.validateGates(d, byID)
+	return bad, risky || noAsk
 }
 
 func (s *Server) channelExists(id string) bool {
@@ -352,7 +364,7 @@ func (s *Server) handleSaveFlow(w http.ResponseWriter, r *http.Request) {
 		bad = "need a name (max 60 characters)"
 	case bad != "":
 	case risky && !in.Confirm:
-		bad = "this flow uses a risky script: it can only be saved with an explicit confirm"
+		bad = "this flow has a risky script or a step that runs without asking: it can only be saved with an explicit confirm"
 	case exists && old.Version != in.Version:
 		http.Error(w, "this flow was changed somewhere else: reload the page, then make your change again", 409)
 		return
@@ -377,6 +389,11 @@ func (s *Server) handleSaveFlow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.syncSched(id, in.Doc, in.Enabled)
+	for _, n := range in.Doc.Nodes {
+		if s.destructive(n.Type, n.Cfg) && n.Cfg["noAsk"] == true {
+			s.audit(user(r), "flow.noask", fmt.Sprintf("%s (%s): step %s runs without asking", in.Name, id, n.ID), clientIP(r))
+		}
+	}
 	s.audit(user(r), "flow.save", fmt.Sprintf("%s (%s) %d step(s) enabled=%v", in.Name, id, len(in.Doc.Nodes), in.Enabled), clientIP(r))
 	writeJSON(w, 200, map[string]any{"id": id, "version": ver})
 }
@@ -406,6 +423,7 @@ func (s *Server) handleDeleteFlow(w http.ResponseWriter, r *http.Request) {
 	s.db.Exec(`DELETE FROM flow_runs WHERE flow=?`, f.ID)
 	s.db.Exec(`DELETE FROM flow_sched WHERE flow=?`, f.ID)
 	s.db.Exec(`DELETE FROM flows WHERE id=?`, f.ID)
+	s.db.Exec(`DELETE FROM flow_state WHERE key LIKE ? OR (key LIKE 'whh|%' AND val LIKE ?) OR key LIKE ?`, "wh|"+f.ID+"|%", f.ID+"|%", "e|"+f.ID+"|%")
 	if f.Legacy != "" { // the old scheduler takes this job back: start its clock from now so it does not fire at once
 		for _, a := range s.loadAutomations(`WHERE id=? AND enabled=1`, f.Legacy) {
 			var h, m int
@@ -567,6 +585,7 @@ func (s *Server) startFlowRun(f flowRow, trigger, actor string, test bool, why .
 
 // advanceFlows is called by the ticker: it starts schedules that are due, then moves every active run forward.
 func (s *Server) advanceFlows() {
+	s.pollApprovals()
 	s.pollFlowTriggers()
 	type due struct{ flow, node string }
 	var ds []due
@@ -658,7 +677,7 @@ func (s *Server) advanceRun(id string) {
 			}
 			switch {
 			case ready:
-				nr[n.ID] = s.startNode(f, d, n, nr, dry, actor)
+				nr[n.ID] = s.startNode(f, d, n, nr, dry, actor, id)
 			case !live:
 				nr[n.ID] = &nodeRun{State: "skipped", Started: now(), Finished: now(), Out: nodeOut{Text: "not reached"}}
 			default:
@@ -689,12 +708,18 @@ func (s *Server) advanceRun(id string) {
 		}
 	}
 	st := "ok"
+	for _, n := range d.Nodes { // the history says which way an approval went
+		if c := nr[n.ID]; c != nil && c.State == "failed" && (c.Out.Answer == "denied" || c.Out.Answer == "timeout") {
+			unhandled = true
+			st = map[string]string{"denied": "denied", "timeout": "timed out"}[c.Out.Answer]
+		}
+	}
 	switch {
 	case active:
 		st = "running"
 	case waiting:
 		st = "waiting"
-	case unhandled:
+	case unhandled && st == "ok":
 		st = "failed"
 	}
 	if st == "running" || st == "waiting" {
@@ -704,6 +729,7 @@ func (s *Server) advanceRun(id string) {
 	s.db.Exec(`UPDATE flow_runs SET state=?,finished=? WHERE id=?`, st, now(), id)
 	s.db.Exec(`DELETE FROM flow_node_runs WHERE run IN (SELECT id FROM flow_runs WHERE flow=? ORDER BY started DESC, rowid DESC LIMIT -1 OFFSET ?)`, flow, keepRuns)
 	s.db.Exec(`DELETE FROM flow_runs WHERE id IN (SELECT id FROM flow_runs WHERE flow=? ORDER BY started DESC, rowid DESC LIMIT -1 OFFSET ?)`, flow, keepRuns)
+	s.db.Exec(`DELETE FROM flow_approvals WHERE run NOT IN (SELECT id FROM flow_runs)`)
 }
 
 func (s *Server) machineName(mid string) string {
@@ -731,7 +757,7 @@ func okNode(port, text string) *nodeRun {
 }
 
 // startNode runs one node. dry (a Test run) never changes anything: scripts and waits are shown as "would run".
-func (s *Server) startNode(f flowRow, d flowDoc, n flowNode, nr map[string]*nodeRun, dry bool, actor string) *nodeRun {
+func (s *Server) startNode(f flowRow, d flowDoc, n flowNode, nr map[string]*nodeRun, dry bool, actor, run string) *nodeRun {
 	c := n.Cfg
 	if c["disabled"] == true && !strings.HasPrefix(n.Type, "trigger.") { // switched off in the editor: do nothing, let the wire pass through its first port
 		return okNode(flowPorts[n.Type][0], "disabled, passed through")
@@ -744,6 +770,10 @@ func (s *Server) startNode(f flowRow, d flowDoc, n flowNode, nr map[string]*node
 				s.flowAlert(f, "global", "script was deleted", true)
 			}
 			return failNode("script was deleted")
+		}
+		if !dry && s.destructive(n.Type, c) && c["noAsk"] != true && !s.approvedBefore(d, nr, n.ID) {
+			s.flowAlert(f, "global", "a risky script had no approval before it", true)
+			return failNode("not run: nobody approved this risky script (add an Ask first step before it)")
 		}
 		targets := s.expandTargets(cfgStrs(c, "targets"))
 		if len(targets) == 0 {
@@ -776,6 +806,12 @@ func (s *Server) startNode(f flowRow, d flowDoc, n flowNode, nr map[string]*node
 		}
 		s.pollNode(f, run, dry) // a refused machine (or a send failure) may settle it straight away
 		return run
+	case "action.community":
+		if !dry && s.destructive(n.Type, c) && c["noAsk"] != true && !s.approvedBefore(d, nr, n.ID) {
+			s.flowAlert(f, "global", "a community script had no approval before it", true)
+			return failNode("not run: nobody approved this community script (add an Ask first step before it)")
+		}
+		return s.startCommunity(f, n, dry)
 	case "action.telegram":
 		text := strings.ReplaceAll(cfgStr(c, "text"), "{flow}", f.Name)
 		for _, x := range d.Nodes { // {event}: what started the run (a service stopped, a machine came online ...)
@@ -830,7 +866,13 @@ func (s *Server) startNode(f flowRow, d flowDoc, n flowNode, nr map[string]*node
 			return okNode("next", fmt.Sprintf("TEST: would wait %d s", secs))
 		}
 		return &nodeRun{State: "waiting", Started: now(), Until: now() + int64(secs), Out: nodeOut{Text: fmt.Sprintf("waiting %d s", secs)}}
-	case "action.service", "action.power", "action.wake", "action.updates":
+	case "logic.approval":
+		return s.startApproval(f, d, n, run, dry)
+	case "action.service", "action.power", "action.wake", "action.updates", "action.compose":
+		if !dry && s.destructive(n.Type, c) && c["noAsk"] != true && !s.approvedBefore(d, nr, n.ID) {
+			s.flowAlert(f, "global", "a step that changes machines had no approval before it", true)
+			return failNode("not run: nobody approved this flow's destructive step (add an Ask first step before it)")
+		}
 		return s.startMachineAction(f, n, dry)
 	case "logic.machine":
 		res, text := s.evalMachine(c)
@@ -864,6 +906,9 @@ func (s *Server) startNode(f flowRow, d flowDoc, n flowNode, nr map[string]*node
 
 // pollNode checks a running script's commands, or a wait timer. It reports whether the node changed.
 func (s *Server) pollNode(f flowRow, cur *nodeRun, dry bool) bool {
+	if cur.State == "waiting" && cur.Out.Ref != "" {
+		return s.pollApproval(f, cur)
+	}
 	if cur.State == "waiting" {
 		if now() < cur.Until {
 			return false
@@ -879,7 +924,12 @@ func (s *Server) pollNode(f flowRow, cur *nodeRun, dry bool) bool {
 		var state, detail, so, se string
 		var exit, timeout int
 		var created int64
-		if s.db.QueryRow(`SELECT state,exit,detail,stdout,stderr,timeout,created FROM commands WHERE id=?`, m.Cmd).Scan(&state, &exit, &detail, &so, &se, &timeout, &created) != nil {
+		if strings.HasPrefix(m.Cmd, "cs:") { // a community script on a Proxmox host (an in-memory run)
+			state, exit, detail, so = csJobState(m.Cmd)
+			if state == "running" {
+				continue
+			}
+		} else if s.db.QueryRow(`SELECT state,exit,detail,stdout,stderr,timeout,created FROM commands WHERE id=?`, m.Cmd).Scan(&state, &exit, &detail, &so, &se, &timeout, &created) != nil {
 			state, exit, detail = "failed", -1, "command record is gone"
 		} else if state == "running" {
 			if now()-created <= int64(timeout)+30 {
@@ -930,10 +980,14 @@ func (s *Server) migrateAutomations() {
 		}
 		var h, m int
 		fmt.Sscanf(a.At, "%d:%d", &h, &m)
+		scfg := map[string]any{"script": a.Script, "param": a.Param, "targets": a.Machines}
+		if sc := s.loadScripts(`WHERE id=?`, a.Script); len(sc) == 1 && sc[0].Risky {
+			scfg["noAsk"] = true // it was confirmed when the automation was saved; keeps running as before
+		}
 		doc, _ := json.Marshal(flowDoc{
 			Nodes: []flowNode{
 				{ID: "n1", Type: "trigger.schedule", X: 80, Y: 60, Cfg: map[string]any{"kind": a.Kind, "at": a.At, "weekday": a.Weekday, "hours": a.Hours}},
-				{ID: "n2", Type: "action.script", X: 380, Y: 60, Cfg: map[string]any{"script": a.Script, "param": a.Param, "targets": a.Machines}}},
+				{ID: "n2", Type: "action.script", X: 380, Y: 60, Cfg: scfg}},
 			Edges: []flowEdge{{From: "n1", Out: "next", To: "n2"}}})
 		tx, err := s.db.Begin()
 		if err != nil {

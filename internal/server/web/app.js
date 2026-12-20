@@ -53,11 +53,22 @@ function uptime(s) { const d = Math.floor(s / 86400), hr = Math.floor(s % 86400 
 const GCOL = { red: "#e5484d", orange: "#f08c32", yellow: "#e5c322", green: "#3fb950", teal: "#20b2aa", blue: "#4c8dff", purple: "#9b6bff", pink: "#ec6bb0" };
 // Row of colour dots; the chosen one has a ring. Clicking the chosen one again clears it ("" = none).
 const swatches = (cur, pick) => h("span", { class: "swatches", role: "group", "aria-label": "Group colour" }, ...Object.entries(GCOL).map(([n, hex]) => h("button", { class: "sw" + (cur === n ? " on" : ""), title: n, "aria-label": n, "aria-pressed": String(cur === n), style: "background:" + hex, onclick: () => pick(cur === n ? "" : n) })));
-const ic = (n, s = 16) => h("img", { src: `icons/${n}.svg`, alt: "", width: s, height: s, class: "ic" });
+// tool-* icons draw in currentColor, which an <img> cannot inherit (it showed black on dark): paint them with a CSS mask in the shared icon colour (--ico).
+const ic = (n, s = 16) => n.startsWith("tool-") ? h("i", { class: "ic icm", style: `--i:url(icons/${n}.svg);width:${s}px;height:${s}px` }) : h("img", { src: `icons/${n}.svg`, alt: "", width: s, height: s, class: "ic" });
 // Shared page pieces (Knowledge, Updates, Scripts, Alerts): heading with icon, header tile, "Needs a look" box (level = warn or bad), status dot.
-const pageHead = (icon, title, ...right) => h("div", { class: "bar-row" }, h("h2", { class: "lbl", style: "margin:0" }, ic(icon, 22), title), h("span", { class: "row", style: "margin:0;flex-wrap:nowrap" }, ...right));
+const pageHead = (icon, title, ...right) => h("div", { class: "bar-row" }, h("h2", { class: "lbl", style: "margin:0" }, ic(icon, 22), title), h("span", { class: "row", style: "margin:0;justify-content:flex-end" }, ...right));
 const tile = (label, icon, val, sub, level) => h("div", { class: "stt" + (level ? " " + level : "") }, h("div", { class: "mute" }, ic(icon), label), h("b", {}, val), sub ? h("div", { class: "mute" }, sub) : null);
 const needsLook = (level, ...rows) => rows.length ? h("div", { class: "card", style: "margin-bottom:12px;border-color:var(--" + level + ")" }, h("h2", { class: "lbl" }, ic("warning"), "Needs a look"), ...rows) : null;
+// Shared alert controls (Alerts page, Network box): Acknowledge hides it until it clears and returns; Mute also silences messages. `f` is a row from api/alerts.
+const MUTE_FOR = [["1h", "1 hour"], ["1d", "1 day"], ["back", "Until it comes back"]];
+const alertAct = (f, again, url, body) => api(url, Object.assign({ machine: f.machine, kind: f.kind }, body)).then(again).catch(e => alert(e.message));
+const alertBtns = (f, again) => h("span", { class: "row", style: "margin:0" },
+  h("button", { class: "link", onclick: () => alertAct(f, again, "api/alerts/dismiss", { dismiss: true }) }, "Acknowledge"),
+  h("select", { title: "Mute: no messages for this alert", "aria-label": "Mute", style: "width:auto;flex:none", onchange: ev => ev.target.value && alertAct(f, again, "api/alerts/mute", { for: ev.target.value }) },
+    h("option", { value: "" }, "Mute…"), ...MUTE_FOR.map(([v, t]) => h("option", { value: v }, t))));
+const mutedList = (items, again) => items.length ? h("details", { class: "mute", style: "margin-bottom:12px" }, h("summary", {}, `Muted (${items.length})`),
+  ...items.map(f => h("div", { class: "arow" }, h("span", { class: "amsg" }, f.msg.replace(/^Tether: /, ""), h("div", { class: "mute" }, f.mute < 0 ? "muted until it comes back" : "muted until " + when(f.mute))),
+    h("button", { class: "link", onclick: () => alertAct(f, again, "api/alerts/mute", { for: "off" }) }, "Unmute")))) : null;
 const sdot = (lv, t) => h("span", { class: "vdot " + lv, title: t || lv });
 function meter(label, pct, right, icon) {
   const cls = pct > 90 ? "bad" : pct > 75 ? "warn" : "";
@@ -67,7 +78,7 @@ function meter(label, pct, right, icon) {
 
 function showLogin() {
   authed = false;
-  clearInterval(timer); nav.replaceChildren(); document.body.classList.remove("hmenu");
+  clearInterval(timer); nav.replaceChildren(); document.getElementById("subnav").replaceChildren(); document.body.classList.remove("hmenu");
   const err = h("div", { class: "err" });
   const u = h("input", { autocomplete: "username" }), p = h("input", { type: "password", autocomplete: "current-password" });
   const form = h("form", { class: "card login" }, h("h2", {}, "Sign in"), h("label", {}, "Username"), u, h("label", {}, "Password"), p, err, h("button", { class: "primary", type: "submit" }, "Continue"), forgotPanel());
@@ -76,6 +87,7 @@ function showLogin() {
     try { showMFA(await api("api/login", { username: u.value, password: p.value })); } catch (e) { err.textContent = e.message; }
   };
   app.replaceChildren(brandLoop(), form); u.focus();
+  restoreLink(showLogin).then(l => l && form.append(l));
 }
 
 // The mark with a light tracing an endless loop (CSS only; stops for reduced motion, see style.css).
@@ -191,16 +203,78 @@ function openPop(anchor, build) {
 }
 document.addEventListener("keydown", e => e.key === "Escape" && closePop());
 document.addEventListener("mousedown", e => popClose && !e.target.closest(".gpop,[data-gpop]") && closePop());
-const CARD_FIELDS = [["vm", "VM controls"], ["tags", "Groups and roles"], ["backups", "Backup folders"], ["veeam", "Veeam"], ["updates", "Updates waiting"], ["cpu", "CPU"], ["memory", "Memory"], ["drives", "Drives (Hide a drive here)"]];
+const CARD_FIELDS = [["vm", "VM controls"], ["tags", "Groups and roles"], ["backups", "Backup folders"], ["veeam", "Veeam"], ["updates", "Updates waiting"], ["cpu", "CPU"], ["memory", "Memory"], ["drives", "Drives (Hide a drive here)"], ["links", "Links"]];
+// Links for a machine card: the ones the user tied to it (always win) plus unlinked ones whose address host matches exactly this one machine (its IP, or the first label of its name). Never guesses between two.
+function addrIs(x, url) { // does this machine's IP or name match the link's address host
+  let host = ""; try { host = new URL(linkHref(url)).hostname.toLowerCase(); } catch {}
+  return !!host && (x.ip === host || (!/^[\d.:]+$/.test(host) && x.name.toLowerCase().split(".")[0] === host.split(".")[0]));
+}
+function linksOf(m, all, machines) {
+  return all.flatMap(l => l.machine ? (l.machine === m.id ? [{ l, by: "chosen" }] : []) : addrIs(m, l.url) && machines.filter(x => addrIs(x, l.url)).length === 1 ? [{ l, by: "address" }] : []);
+}
 const serverBadge = (m, s) => { if (!m.isServer) return null; const i = ic("server", s); i.title = "Tether server"; i.alt = "Tether server"; return i; };
+// Free-form Arrange canvas for Endpoints: cards (CW wide, any height) sit at saved x,y.
+const CW = 340, GAP = 10, SNAP = 10, NEAR = 8;
+const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+// Nearest spot to r (x,y,w,h) inside width W that clears every rect in others: the wanted spot, or beside/above/below another card. score ranks spots (default: distance).
+function freeSpot(r, others, W, score) {
+  const x0 = Math.max(0, Math.min(r.x, W - r.w)), c = [{ x: x0, y: Math.max(0, r.y) }, { x: 0, y: 0 }];
+  for (const o of others) c.push({ x: o.x + o.w + GAP, y: o.y }, { x: o.x, y: o.y + o.h + GAP }, { x: o.x - r.w - GAP, y: o.y }, { x: o.x, y: o.y - r.h - GAP }, { x: x0, y: o.y + o.h + GAP }, { x: x0, y: o.y - r.h - GAP }, { x: o.x + o.w + GAP, y: r.y }, { x: o.x - r.w - GAP, y: r.y });
+  const sc = score || (p => Math.hypot(p.x - r.x, p.y - r.y));
+  const best = c.filter(p => p.x >= 0 && p.y >= 0 && p.x + r.w <= W && !others.some(o => hit({ ...r, ...p }, o))).sort((a, b) => sc(a) - sc(b))[0];
+  return best || { x: x0, y: Math.max(0, ...others.map(o => o.y + o.h + GAP)) };
+}
+
+// Shared by Endpoints and Links. Children of cv are the cards, o.ids their keys in order, o.pos {id:[x,y]} saved spots.
+// Each card goes to its saved spot; one with none, or that now overlaps (taller after a change), goes to the nearest free spot. Returns the spots used.
+// When o.arranging a card can be dragged anywhere: snaps to the grid and to neighbours' edges (guide lines), never overlaps. Pointer events, so touch works too.
+function freeCanvas(cv, o) {
+  const { W, cw } = o, placed = [], pos = {}, els = [...cv.children];
+  const rows = o.ids.map((id, i) => { const p = o.pos[id]; els[i].style.width = cw + "px"; return { id, el: els[i], p: Array.isArray(p) && p.length === 2 ? p : null, w: cw, h: els[i].offsetHeight }; });
+  rows.sort((a, b) => (a.p ? 0 : 1) - (b.p ? 0 : 1) || (a.p ? a.p[1] - b.p[1] || a.p[0] - b.p[0] : 0));
+  for (const r of rows) {
+    const want = r.p ? { x: r.p[0], y: r.p[1], w: r.w, h: r.h } : { x: 0, y: 0, w: r.w, h: r.h };
+    r.s = r.p && r.p[0] >= 0 && r.p[0] + cw <= W && !placed.some(q => hit(want, q)) ? want : { ...want, ...freeSpot(want, placed, W, r.p ? null : p => p.y * 1e4 + p.x) };
+    placed.push(r.s); pos[r.id] = [r.s.x, r.s.y]; r.el.style.left = r.s.x + "px"; r.el.style.top = r.s.y + "px";
+  }
+  cv.style.height = Math.max(0, ...placed.map(q => q.y + q.h)) + (o.arranging ? 240 : 0) + "px";
+  if (!o.arranging) return pos;
+  const guide = (cls, st) => { const g = h("div", { class: "mguide " + cls, style: st }); cv.append(g); return g; };
+  cv.onpointerdown = ev => {
+    const c = ev.target.closest(".card"); if (ev.button || !c || ev.target.closest("button,a,input,select")) return;
+    const me = rows.find(r => r.el === c); if (!me) return; const others = placed.filter(q => q !== me.s);
+    const d = { x0: ev.clientX, y0: ev.clientY, ox: me.s.x, oy: me.s.y, moved: false, gs: [] }; c.setPointerCapture(ev.pointerId);
+    c.onpointermove = e => {
+      const dx = e.clientX - d.x0, dy = e.clientY - d.y0; if (!d.moved && Math.hypot(dx, dy) < 4) return;
+      if (!d.moved) { d.moved = true; o.drag(true); c.classList.add("dragging"); }
+      const near = (v, cands) => { let best = null; for (const [p, line] of cands) if (Math.abs(p - v) <= NEAR && (!best || Math.abs(p - v) < Math.abs(best[0] - v))) best = [p, line]; return best; };
+      const nx = d.ox + dx, ny = d.oy + dy, sx = near(nx, others.flatMap(q => [[q.x, q.x], [q.x + q.w - me.w, q.x + q.w], [q.x + q.w + GAP, q.x + q.w + GAP / 2], [q.x - me.w - GAP, q.x - GAP / 2]])), sy = near(ny, others.flatMap(q => [[q.y, q.y], [q.y + q.h - me.h, q.y + q.h], [q.y + q.h + GAP, q.y + q.h + GAP / 2], [q.y - me.h - GAP, q.y - GAP / 2]]));
+      const x = Math.max(0, Math.min(sx ? sx[0] : Math.round(nx / SNAP) * SNAP, W - me.w)), y = Math.max(0, sy ? sy[0] : Math.round(ny / SNAP) * SNAP);
+      me.s.x = x; me.s.y = y; c.style.left = x + "px"; c.style.top = y + "px"; c.classList.toggle("bad", others.some(q => hit(me.s, q)));
+      d.gs.forEach(g => g.remove()); d.gs = [];
+      if (sx) d.gs.push(guide("v", `left:${sx[1]}px`)); if (sy) d.gs.push(guide("hz", `top:${sy[1]}px`));
+      cv.style.height = Math.max(parseFloat(cv.style.height), y + me.h + 240) + "px";
+      if (e.clientY < 70) scrollBy(0, -24); else if (e.clientY > innerHeight - 70) scrollBy(0, 24);
+    };
+    c.onpointerup = c.onpointercancel = () => {
+      c.onpointermove = c.onpointerup = c.onpointercancel = null; d.gs.forEach(g => g.remove());
+      if (!d.moved) return; o.drag(false);
+      const s = freeSpot(me.s, others, W); pos[me.id] = [s.x, s.y]; o.save(me.id, [s.x, s.y]); // dropped on a card: nearest free slot
+    };
+  };
+  return pos;
+}
+
 async function showMachines() {
   setNav("machines"); clearInterval(timer);
   const grid = h("div"), extra = h("div"), add = h("button", { class: "primary", onclick: addMachine }, "Download agent");
-  let layout = { g: null, m: {} }; // card layout saved on the server (setting card_layout): g = global field list, m = per-machine lists; a field not in a list is hidden
+  let layout = { g: null, m: {}, o: [], p: {}, go: [] }, arranging = false, dragging = false, useCv = false; const expanded = new Set(); // p = canvas positions {id:[x,y]}; o = Arrange order (machine ids); expanded = cards with the "..." details open
+   // card layout saved on the server (setting card_layout): g = global field list, m = per-machine lists; a field not in a list is hidden
   const cardOrder = id => layout.m[id] || layout.g || CARD_FIELDS.map(f => f[0]);
-  const saveLayout = async () => { const l = { m: layout.m }; if (layout.g) l.g = layout.g; await api("api/settings", { card_layout: JSON.stringify(l) }); draw(); };
-  let view = { q: "", os: "", kind: "", type: "", sort: "name", group: "" }; // kept across reloads
+  const saveLayout = async () => { const l = { m: layout.m, o: layout.o }; if (layout.go.length) l.go = layout.go; if (layout.g) l.g = layout.g; if (Object.keys(layout.p).length) l.p = layout.p; await api("api/settings", { card_layout: JSON.stringify(l) }); draw(); };
+  let view = { q: "", os: "", kind: "", type: "", sort: "custom", group: "" }; // kept across reloads; "custom" = the saved Arrange order (same as name until something is arranged)
   try { Object.assign(view, JSON.parse(localStorage.getItem("tether-machines-view") || "{}")); } catch { /* default view */ }
+  if (view.sv !== 2) { if (view.sort === "name") view.sort = "custom"; view.sv = 2; } // one time: a saved Arrange order shows on every device, not only where Arrange was last used
   const save = () => { try { localStorage.setItem("tether-machines-view", JSON.stringify(view)); } catch { /* private mode */ } };
   const opts = (sel, list) => list.map(([v, t]) => h("option", { value: v, selected: v === sel }, t));
   // Editor popover: tick to show, arrows to reorder (drag works too). With a machine it edits that card alone; with null, the global layout.
@@ -216,8 +290,14 @@ async function showMachines() {
     const clear = () => { if (m) delete layout.m[m.id]; else layout.g = null; return saveLayout().then(() => popClose && popClose.fill()).catch(x => { err.textContent = x.message; }); };
     return [h("strong", {}, m ? "This card: " + m.name : "All cards"), h("div", { class: "mute" }, m ? (own ? "This card has its own layout." : "Using the global layout. Any change makes this card its own.") : "Tick what shows; arrows or drag to reorder."),
       ...rows, m ? (own ? h("button", { onclick: clear }, "Use global layout") : null) : (layout.g ? h("button", { onclick: clear }, "Reset to default") : null), err]; });
+  // Arrange: cards get arrows and can be dragged onto each other; the order is saved on the server (card_layout.o) and shown as "Sort: my order".
+  const reorder = (id, target, before) => { const ids = listMachines(last, { sort: "custom", order: layout.o }).map(m => m.id).filter(x => x !== id); const t = ids.indexOf(target); if (t < 0) return; ids.splice(t + (before ? 0 : 1), 0, id); layout.o = ids; layout.p = {}; // a grid move changes the order, so the free spots restart from it
+    saveLayout().catch(x => alert(x.message)); };
+  const arrBtn = h("button", { "aria-pressed": "false", title: "Drag cards anywhere to arrange (arrow buttons on a narrow screen)" }, "Arrange"), resetBtn = h("button", { hidden: true }, "Reset layout");
+  arrBtn.onclick = () => { arranging = !arranging; arrBtn.textContent = arranging ? "Done" : "Arrange"; arrBtn.setAttribute("aria-pressed", String(arranging)); resetBtn.hidden = !arranging; if (arranging) { view.sort = "custom"; sortSel.value = "custom"; save(); } arranging ? draw() : refresh(); };
+  resetBtn.onclick = () => { if (confirm("Forget the arranged layout and go back to the automatic grid, sorted by name?")) { layout.o = []; layout.p = {}; layout.go = []; view.sort = "custom"; sortSel.value = "custom"; save(); saveLayout().catch(x => alert(x.message)); } };
   const customize = h("button", { "data-gpop": "1", onclick: e => layoutEditor(e.currentTarget, null) }, "Customize cards");
-  let last = [], groups = [], showHidden = new Set(), vmmap = {}, vmAt = 0, npmData = null;
+  let last = [], groups = [], showHidden = new Set(), vmmap = {}, vmAt = 0, npmData = null, linkList = [];
   const vmRows = new Map();
   const search = h("input", { type: "search", placeholder: "Search by name", value: view.q, "aria-label": "Search machines", oninput: () => { view.q = search.value; save(); draw(); } });
   const osSel = h("select", { "aria-label": "Filter by OS", onchange: () => { view.os = osSel.value; save(); draw(); } }, ...opts(view.os, [["", "All systems"], ["windows", "Windows"], ["linux", "Linux"], ["other", "Other"]]));
@@ -225,9 +305,9 @@ async function showMachines() {
   const typeSel = h("select", { "aria-label": "Filter by machine type", onchange: () => { view.type = typeSel.value; save(); draw(); } }, ...opts(view.type, [["", "All types"], ...Object.entries(KIND_NAME), ["none", "Type not known"]]));
   const gbar = h("div", { class: "gbar", role: "toolbar", "aria-label": "Groups" }), picked = new Set(), selBar = h("div"); let selecting = false;
   const selBtn = h("button", { "aria-pressed": "false", onclick: () => { selecting = !selecting; picked.clear(); selBtn.textContent = selecting ? "Done selecting" : "Select machines"; selBtn.setAttribute("aria-pressed", String(selecting)); drawSel(); draw(); } }, "Select machines");
-  const sortSel = h("select", { "aria-label": "Sort machines", onchange: () => { view.sort = sortSel.value; save(); draw(); } }, ...opts(view.sort, [["name", "Sort: name"], ["os", "Sort: system"], ["status", "Sort: online first"], ["seen", "Sort: last seen"], ["backup", "Sort: oldest backup"], ["updates", "Sort: most updates waiting"]]));
+  const sortSel = h("select", { "aria-label": "Sort machines", onchange: () => { view.sort = sortSel.value; save(); draw(); } }, ...opts(view.sort, [["name", "Sort: name"], ["custom", "Sort: my order"], ["os", "Sort: system"], ["status", "Sort: online first"], ["seen", "Sort: last seen"], ["backup", "Sort: oldest backup"], ["updates", "Sort: most updates waiting"]]));
   closePop();
-  app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, NAV.machines), h("span", { class: "row" }, customize, add)), gbar, h("div", { class: "filters" }, search, osSel, kindSel, typeSel, sortSel, selBtn), selBar, extra, grid);
+  app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, NAV.machines), h("span", { class: "row" }, arrBtn, resetBtn, customize, add)), gbar, h("div", { class: "filters" }, search, osSel, kindSel, typeSel, sortSel, selBtn), selBar, extra, grid);
   // The Linux one-liner comes from the server (/install.sh) and carries a single-use token; shown once.
   let known = null; // machine ids when the panel opened; a new id means one was added, so the panel closes
   const closeAdd = () => { known = null; extra.replaceChildren(); add.textContent = "Download agent"; };
@@ -251,29 +331,52 @@ async function showMachines() {
       lan.replaceChildren(on ? `Shared installer is ON: anyone on this network can open ${base}/setup and add a PC. ` : "Shared installer (one file for many PCs, no sign-in needed to download) is off. ", lanBtn, ...(on ? [" ", rot] : [])); };
     api("api/me").then(m => { base = m.base || base; return api("api/lan-key"); }).then(r => showLan(r.on));
     extra.replaceChildren(h("div", { class: "card", style: "margin-bottom:12px" }, h("div", { class: "bar-row" }, h("strong", {}, "Download agent"), h("button", { onclick: closeAdd }, "Close")),
-      h("div", { class: "mute" }, "Windows: download, double-click, answer Yes (works once, for 1 hour)."), h("div", { class: "row", style: "margin-top:6px" }, dl, linux), err, out, lan));
+      h("div", { class: "mute" }, "Windows: download, double-click, answer Yes (works once, for 1 hour)."), h("div", { class: "row", style: "margin-top:6px" }, dl, linux), err, out, lan, customToken()));
+  }
+  // Custom token (e.g. for a VM template): own expiry, optional never / unlimited uses. Those two need "I understand".
+  function customToken() {
+    const label = h("input", { placeholder: "Label (e.g. template)", maxlength: "60" }), exp = h("select", {}, h("option", { value: "1" }, "Expires in 1 day"), h("option", { value: "7" }, "7 days"), h("option", { value: "30" }, "30 days"), h("option", { value: "custom" }, "Custom days…"), h("option", { value: "never" }, "Never expires"));
+    const days = h("input", { type: "number", min: "1", max: "3650", value: "90", style: "width:80px;display:none" }), unl = h("input", { type: "checkbox" }), ack = h("input", { type: "checkbox" });
+    const warn = h("div", { class: "err", style: "display:none" }, "Anyone with this token can enrol a machine as yours. It can only be cancelled by revoking it, which breaks every template that has it baked in."), ackRow = h("label", { style: "display:none" }, ack, " I understand");
+    const out = h("div"), list = h("div", { class: "mute" }), err = h("div", { class: "err" });
+    const risky = () => exp.value === "never" || unl.checked;
+    const sync = () => { days.style.display = exp.value === "custom" ? "" : "none"; warn.style.display = ackRow.style.display = risky() ? "" : "none"; };
+    exp.onchange = unl.onchange = sync;
+    const load = async () => { const r = await api("api/enroll-tokens"); list.replaceChildren(...r.map(t => h("div", { class: "row" }, `${t.label || "(no label)"}: ${t.unlimited ? "unlimited uses" : `${t.uses}/${t.maxUses} used`}, ${t.never ? "never expires" : "expires " + when(t.expires)} `,
+      h("button", { onclick: async () => { if (confirm("Revoke this token? Any template with it baked in stops working.")) { await api("api/enroll-tokens/" + t.id + "/revoke", {}); load(); } } }, "Revoke")))); };
+    const make = h("button", { onclick: async () => {
+      err.textContent = ""; out.replaceChildren();
+      if (risky() && !ack.checked) { err.textContent = "Tick “I understand” first."; return; }
+      try {
+        const r = await api("api/enroll-tokens", { uses: unl.checked ? 1 : 500, unlimited: unl.checked, never: exp.value === "never", days: exp.value === "never" ? 0 : +(exp.value === "custom" ? days.value : exp.value) || 1, label: label.value, understood: ack.checked });
+        out.replaceChildren(h("div", { class: "mute" }, "Token (shown once):"), h("pre", { style: "white-space:pre-wrap;word-break:break-all" }, r.token)); load();
+      } catch (e) { err.textContent = e.message; }
+    } }, "Create token");
+    load().catch(() => {});
+    return h("details", { class: "mute", style: "margin-top:8px" }, h("summary", {}, "Custom token (templates, many machines)"), h("div", { class: "row", style: "margin-top:6px" }, label, exp, days, h("label", {}, unl, " Unlimited uses")), warn, ackRow, h("div", { class: "row" }, make), err, out, list);
   }
   const vmOf = m => vmmap[m.name.toLowerCase().split(".")[0]];
   function card(m) {
-    const s = m.stats, hello = m.hello || {}, tick = () => { picked.has(m.id) ? picked.delete(m.id) : picked.add(m.id); drawSel(); draw(); }, open = () => selecting ? tick() : go("machine/" + m.id);
+    const s = m.stats, hello = m.hello || {}, tick = () => { picked.has(m.id) ? picked.delete(m.id) : picked.add(m.id); drawSel(); draw(); }, open = () => arranging ? 0 : selecting ? tick() : go("machine/" + m.id);
     const gc = (m.groups || []).map(id => groups.find(g => g.id === id)).find(g => g && GCOL[g.color]); // first coloured group
-    const c = h("div", { class: "card click" + (gc ? " gc" : "") + (selecting && picked.has(m.id) ? " picked" : ""), tabindex: "0", draggable: "true", onclick: open, ...(gc ? { style: "--gc:" + GCOL[gc.color] } : {}),
-      ondragstart: e => e.dataTransfer.setData("text/plain", selecting && picked.has(m.id) ? [...picked].join(",") : m.id) },
-      h("h2", {}, h("span", { class: "lbl" }, selecting ? h("input", { type: "checkbox", checked: picked.has(m.id), "aria-label": "Select " + m.name, style: "width:auto;margin:0", onclick: e => e.stopPropagation(), onchange: tick }) : null, h("span", { class: "mname", title: m.name }, m.name)), h("span", { class: "lbl" }, agentIcon(m), ic(m.online ? "online" : "offline", 20))),
-      h("div", { class: "msub" }, osIcon(m, 16), kindIcon(m, 16), serverBadge(m, 16), (lk => lk ? lockEl(lk) : null)((m.online && m.ip ? tlsLock(m.ip + ":443") : null) || npmLock(npmData, m.name, m.ip)), h("button", { class: "lbl open", title: "Open", "aria-label": "Open " + m.name, onclick: e => { e.stopPropagation(); open(); } }, ic("open", 14))),
-      h("div", { class: "mute" }, m.online ? `${hello.os || m.os} ${hello.arch || ""}${isVirtual(m, vmOf) ? " · VM" : ""} · up ${uptime(s.uptime)}` : "Offline · last seen " + (m.lastSeen ? when(m.lastSeen) : "never")),
-      hasRd(m) ? h("button", { class: "rcbtn", title: "Remote control", onclick: e => { e.stopPropagation(); openRustDesk(m); } }, ic("remote", 18), "Remote control") : null);
+    const pad = h("span", { class: "mpad", role: "group", "aria-label": "Move " + m.name }, ...[["Move earlier", "←", -1], ["Move later", "→", 1]].map(([t, g, d]) => h("button", { type: "button", title: t, "aria-label": t + ": " + m.name, onclick: e => { e.stopPropagation(); const n = d < 0 ? c.previousElementSibling : c.nextElementSibling; if (n && n.dataset.id) reorder(m.id, n.dataset.id, d < 0); } }, g)));
+    const c = h("div", { "data-id": m.id, class: "card click" + (arranging ? " arr" : "") + (expanded.has(m.id) ? " more" : "") + (gc ? " gc" : "") + (selecting && picked.has(m.id) ? " picked" : ""), tabindex: "0", draggable: useCv && arranging ? "false" : "true", onclick: open, ...(gc ? { style: "--gc:" + GCOL[gc.color] } : {}),
+      ondragstart: e => e.dataTransfer.setData(arranging ? "text/card" : "text/plain", selecting && picked.has(m.id) ? [...picked].join(",") : m.id),
+      ...(arranging && !useCv ? { ondragover: e => { e.preventDefault(); c.classList.add("over"); }, ondragleave: () => c.classList.remove("over"), ondrop: e => { e.preventDefault(); c.classList.remove("over"); const id = e.dataTransfer.getData("text/card"); if (id && id !== m.id) reorder(id, m.id, true); } } : {}) },
+      h("h2", {}, h("span", { class: "lbl" }, selecting ? h("input", { type: "checkbox", checked: picked.has(m.id), "aria-label": "Select " + m.name, style: "width:auto;margin:0", onclick: e => e.stopPropagation(), onchange: tick }) : null, h("span", { class: "mname", title: m.name }, m.name)), h("span", { class: "lbl" }, m.isServer ? h("span", { class: "hic srvpulse", title: "This machine runs the Tether server" }, ic("logo", 20)) : null, h("span", { class: "hic", title: "Tether agent status" }, agentIcon(m)), h("span", { class: "hic", title: m.online ? "Online" : "Offline" }, ic(m.online ? "online" : "offline", 20)), arranging ? pad : h("button", { class: "lbl open", title: "More: roles, groups, customize this card", "aria-label": "More for " + m.name, "aria-expanded": String(expanded.has(m.id)), onclick: e => { e.stopPropagation(); expanded.has(m.id) ? expanded.delete(m.id) : expanded.add(m.id); draw(); } }, h("i", { class: "ic icm dots", style: "--i:url(icons/tool-more.svg);width:16px;height:16px" })))),
+      h("div", { class: "msub" }, osIcon(m, 16), kindIcon(m, 16), serverBadge(m, 16), (lk => lk ? lockEl(lk) : null)((m.online && m.ip ? tlsLock(m.ip + ":443") : null) || npmLock(npmData, m.name, m.ip)), h("span", { class: "mute msum" }, m.online ? `${hello.os || m.os} ${hello.arch || ""}${isVirtual(m, vmOf) ? " · VM" : ""} · up ${uptime(s.uptime)}` : "Offline · last seen " + (m.lastSeen ? when(m.lastSeen) : "never"))));
     const P = {}, ref = vmOf(m); // card parts by field id; the saved layout picks which show and in what order
+    const acts = h("div", { class: "macts" }); // always-visible actions row, last on the card: remote control, then VM buttons
     P.vm = () => { if (!ref) return; // an ESXi VM we may control: the row is kept between redraws so an open panel survives
       const key = m.id + ref.power + ref.ops; // row kept between redraws so an open panel survives; a power change makes a fresh one
       if (!vmRows.has(key)) vmRows.set(key, vmButtons(ref, h("div"), () => { vmAt = 0; }));
-      c.append(vmRows.get(key));
+      acts.append(h("div", { class: "vmact" }, h("span", { class: "mute" }, "Virtual machine"), vmRows.get(key)));
     };
     const roles = m.roles || [], editRoles = async e => { // roles are saved per machine on the server
       e.stopPropagation(); const v = prompt("Roles for " + m.name + " (comma separated, up to 8; empty clears):", roles.join(", "));
       if (v === null) return;
       try { m.roles = (await api("api/machines/" + m.id + "/roles", { roles: v.split(",") })).roles; draw(); } catch (x) { alert(x.message); } };
-    P.tags = () => c.append(h("div", { class: "roles" }, ...(m.groups || []).map(id => groups.find(g => g.id === id)).filter(Boolean).map(g => h("span", { class: "role grp", title: "Group" }, g.name)), ...roles.map(r => h("span", { class: "role" }, r)), h("button", { class: "lbl open", title: "Edit roles", "aria-label": "Edit roles", onclick: editRoles }, roles.length ? "Edit" : "+ roles"), h("button", { class: "lbl open", "data-gpop": "1", title: "Add to or remove from groups", "aria-label": "Groups for " + m.name, onclick: e => { e.stopPropagation(); groupPicker(e.currentTarget, [m.id], "Groups for " + m.name); } }, "+ group")));
+    P.tags = () => c.append(h("div", { class: "roles xtra" }, ...(m.groups || []).map(id => groups.find(g => g.id === id)).filter(Boolean).map(g => h("span", { class: "role grp", title: "Group" }, g.name)), ...roles.map(r => h("span", { class: "role" }, r)), h("button", { class: "lbl open", title: "Edit roles", "aria-label": "Edit roles", onclick: editRoles }, roles.length ? "Edit" : "+ roles"), h("button", { class: "lbl open", "data-gpop": "1", title: "Add to or remove from groups", "aria-label": "Groups for " + m.name, onclick: e => { e.stopPropagation(); groupPicker(e.currentTarget, [m.id], "Groups for " + m.name); } }, "+ group")));
     P.backups = () => { for (const w of m.backups || []) { // colour: ok under 75% of the alert limit, warn up to it, bad past it or unreadable
       const age = w.newest ? Date.now() / 1000 - w.newest : 0, lim = m.backupMax * 3600;
       const cls = !w.checked ? "" : w.err || !w.newest || age > lim ? "bad" : age > lim * 0.75 ? "warn" : "ok";
@@ -299,8 +402,15 @@ async function showMachines() {
       }
       if (hid.length) c.append(h("a", { href: "#", class: "mute", onclick: e => { e.preventDefault(); e.stopPropagation(); shown ? showHidden.delete(m.id) : showHidden.add(m.id); draw(); } }, shown ? "hide hidden drives" : "show hidden drives (" + hid.length + ")"));
     };
+    P.links = () => { const mine = linksOf(m, linkList, last); if (!mine.length) return; // up to 3 icon buttons, "+N" (or just a count on a phone) opens the full list
+      const one = ({ l, by }) => h("a", { class: "lbl lkicon", href: linkHref(l.url), target: "_blank", rel: "noopener noreferrer", title: l.name + (by === "address" ? " (matched by address)" : ""), "aria-label": "Open " + l.name, onclick: e => e.stopPropagation() }, badge(l.name, brandOf(l.icon, l.name, l.url)));
+      const narrow = matchMedia("(max-width:700px)").matches, shown = narrow ? [] : mine.slice(0, 3), more = mine.length - shown.length;
+      c.append(h("div", { class: "lbl lkrow" }, h("span", { class: "mute" }, "Links"), ...shown.map(one), more ? h("button", { class: "lbl open", "data-gpop": "1", "aria-label": mine.length + " links for " + m.name, onclick: e => { e.stopPropagation(); openPop(e.currentTarget, () => [h("strong", {}, "Links for " + m.name), ...mine.map(({ l, by }) => h("a", { class: "lbl", href: linkHref(l.url), target: "_blank", rel: "noopener noreferrer" }, badge(l.name, brandOf(l.icon, l.name, l.url)), l.name, by === "address" ? h("span", { class: "mute" }, " matched by address") : null))]); } }, narrow ? String(more) : "+" + more) : null)); };
+    if (hasRd(m)) acts.append(h("button", { class: "rcbtn", title: "Open remote control for " + m.name, onclick: e => { e.stopPropagation(); openRustDesk(m); } }, ic("remote", 18), "Remote control"));
+    else if (m.rdState === "failed" || m.rdState === "running") acts.append(h("div", { class: "mute", title: m.rdDetail || "" }, m.rdState === "failed" ? "Remote control install failed" + (m.rdDetail ? ": " + m.rdDetail.slice(-120) : "") : "Remote control install started, no result yet" + (m.rdDetail ? " (last try failed: " + m.rdDetail.slice(-100) + ")" : "")));
     for (const id of cardOrder(m.id)) P[id] && P[id]();
-    c.querySelector("h2 > .lbl:last-child").prepend(h("button", { class: "lbl open", "data-gpop": "1", title: "Customize this card", "aria-label": "Customize card " + m.name, onclick: e => { e.stopPropagation(); layoutEditor(e.currentTarget, m); } }, "⋯"));
+    if (acts.children.length) c.append(acts);
+    c.append(h("div", { class: "xtra" }, h("button", { "data-gpop": "1", onclick: e => { e.stopPropagation(); layoutEditor(e.currentTarget, m); } }, "Customize this card")));
     return c;
   }
   // Groups: a chip bar under the heading filters the grid; "..." on a chip edits it; machines are added from the card, by Select machines, or by dragging a card onto a chip. Editors are one small popover (Escape closes).
@@ -338,25 +448,40 @@ async function showMachines() {
     selBar.replaceChildren(h("div", { class: "selbar" }, h("span", {}, n + " selected"), h("button", { onclick: () => { listMachines(last, view, vmOf).forEach(m => picked.add(m.id)); drawSel(); draw(); } }, "Select all shown"),
       h("button", { class: "primary", disabled: n ? false : true, "data-gpop": "1", onclick: ev => groupPicker(ev.currentTarget, ids, "Add to group") }, "Add to group")));
   }
+  const placeCards = (cv, list) => { const p = freeCanvas(cv, { ids: list.map(m => m.id), pos: layout.p, cw: CW, W: Math.max(CW, cv.clientWidth), arranging, drag: b => { dragging = b; }, save: (id, xy) => { layout.p[id] = xy; const at = i => layout.p[i] || [1e9, 1e9]; layout.o = last.map(m => m.id).sort((a, b) => at(a)[1] - at(b)[1] || at(a)[0] - at(b)[0]); saveLayout().catch(x => alert(x.message)); } }); if (arranging) Object.assign(layout.p, p); }; // the order follows the spots so a phone sees the same order
+  const gorder = () => { const ids = [...groups.map(g => g.id), "_"], r = id => { const i = layout.go.indexOf(id); return i < 0 ? 1e6 + ids.indexOf(id) : i; }; return ids.sort((a, b) => r(a) - r(b)); }; // "_" = Ungrouped
+  const gto = (from, to) => { const ids = gorder(), i = ids.indexOf(from), j = ids.indexOf(to); if (i < 0 || j < 0 || i === j) return; ids.splice(j, 0, ids.splice(i, 1)[0]); layout.go = ids; saveLayout().catch(x => alert(x.message)); }; // auto spots are kept, and saved on the first drop
   async function refresh() {
-    try { let cs; [last, groups, cs] = await Promise.all([getMachines(), api("api/groups"), api("api/settings")]); const l = JSON.parse(cs.card_layout || "{}"); layout = { g: Array.isArray(l.g) ? l.g : null, m: l.m && typeof l.m === "object" ? l.m : {} }; } catch { return; }
+    try { let cs; [last, groups, cs] = await Promise.all([getMachines(), api("api/groups"), api("api/settings")]); const l = JSON.parse(cs.card_layout || "{}"); layout = { g: Array.isArray(l.g) ? l.g : null, m: l.m && typeof l.m === "object" ? l.m : {}, o: Array.isArray(l.o) ? l.o : [], go: Array.isArray(l.go) ? l.go : [], p: arranging ? layout.p : l.p && typeof l.p === "object" ? l.p : {} }; } catch { return; }
     if (view.group && !groups.some(g => g.id === view.group)) { view.group = ""; save(); } // a filter on a deleted group is dropped
     for (const id of [...picked]) if (!last.some(m => m.id === id)) picked.delete(id);
     drawBar(); drawSel();
-    if (Date.now() - vmAt > 60000) { vmAt = Date.now(); api("api/vm-map").then(x => { vmmap = x; }).catch(() => { /* no ESXi actions login: no VM row */ }); api("api/links").then(x => { npmData = x.npm; }).catch(() => {}); /* Nginx locks */ }
+    if (Date.now() - vmAt > 60000) { vmAt = Date.now(); api("api/vm-map").then(x => { vmmap = x; }).catch(() => { /* no ESXi actions login: no VM row */ }); api("api/links").then(x => { npmData = x.npm; linkList = x.links || []; }).catch(() => {}); /* Nginx locks */ }
     if (known && last.some(m => !known.has(m.id))) closeAdd();
     draw(); certFetch(draw);
   }
   function draw() {
+    if (dragging) return; // a redraw would drop the card being dragged
     if (!last.length) { grid.replaceChildren(h("p", { class: "mute" }, "No machines yet. Use Download agent.")); return; }
-    const list = listMachines(last, view, vmOf);
+    const list = listMachines(last, { ...view, order: layout.o }, vmOf);
+    // Canvas: wide screen, no filter, and Arrange on or a layout saved. Otherwise the grouped grid (narrow: arrow buttons).
+    useCv = !matchMedia("(max-width:700px)").matches && !(view.q || view.os || view.kind || view.type || view.group) && (arranging || Object.keys(layout.p).length > 0);
     // Re-attaching the kept VM-action row blurs a focused input (e.g. the type-the-name confirm box); put focus and caret back.
     const a = document.activeElement, keep = a && grid.contains(a) && a.matches("input,select,textarea") ? a : null;
     const s = keep && [keep.selectionStart, keep.selectionEnd];
-    // One heading per group (in group order); a machine in several groups sits under its first. No groups at all: one plain grid.
-    const sect = (name, ms, col) => ms.length ? [name && h("h3", { class: "ghead" }, GCOL[col] && h("span", { class: "gdot", style: "background:" + GCOL[col] }), name, h("span", { class: "mute" }, " " + ms.length)), h("div", { class: "grid mgrid" }, ...ms.map(card))].filter(Boolean) : [];
-    const first = m => groups.find(g => (m.groups || []).includes(g.id)), out = groups.length && !view.group ? [...groups.flatMap(g => sect(g.name, list.filter(m => first(m) === g), g.color)), ...sect("Ungrouped", list.filter(m => !first(m)))] : sect("", list);
+    // One section per group (in the saved group order); a machine in several groups sits under its first. No groups at all: one plain section.
+    // On a wide screen with an arranged layout each section is its own free canvas, so groups and the tiles inside them both keep their place.
+    const first = m => groups.find(g => (m.groups || []).includes(g.id)), grouped = groups.length && !view.group, cvs = [];
+    const secs = grouped ? gorder().map(id => ({ id, g: groups.find(g => g.id === id), ms: list.filter(m => (first(m) || { id: "_" }).id === id) })) : [{ id: "_", ms: list }];
+    const ghandle = id => arranging && grouped ? h("span", { class: "ghandle", draggable: "true", title: "Drag to move this group", ondragstart: e => e.dataTransfer.setData("text/grp", id) }, "⠿") : null;
+    const gdrag = id => arranging && grouped ? { ondragover: e => { if (e.dataTransfer.types.includes("text/grp")) e.preventDefault(); }, ondrop: e => { const f = e.dataTransfer.getData("text/grp"); if (f) { e.preventDefault(); gto(f, id); } } } : {};
+    const shown = secs.filter(x => x.ms.length), out = shown.flatMap((x, i) => {
+      const name = !grouped ? "" : x.g ? x.g.name : "Ungrouped", btns = arranging && grouped ? h("span", { class: "lbl gmove" }, ...[["up", "↑", -1], ["down", "↓", 1]].map(([t, c, d]) => h("button", { type: "button", title: "Move group " + t, "aria-label": "Move group " + name + " " + t, onclick: () => shown[i + d] && gto(x.id, shown[i + d].id) }, c))) : null;
+      const body = h("div", { class: "grid mgrid" + (useCv ? " mcanvas" + (arranging ? " arr" : "") : "") }, ...x.ms.map(card)); if (useCv) cvs.push([body, x.ms]);
+      return [name && h("h3", { class: "ghead", ...gdrag(x.id) }, ghandle(x.id), x.g && GCOL[x.g.color] && h("span", { class: "gdot", style: "background:" + GCOL[x.g.color] }), name, h("span", { class: "mute" }, " " + x.ms.length), btns), body].filter(Boolean);
+    });
     grid.replaceChildren(...(out.length ? out : [h("p", { class: "mute" }, "No machine matches the search.")]));
+    cvs.forEach(([cv, ms]) => placeCards(cv, ms));
     if (keep && keep.isConnected) { keep.focus(); try { keep.setSelectionRange(s[0], s[1]); } catch {} } // number inputs throw
   }
   await refresh(); timer = setInterval(refresh, 3000);
@@ -393,21 +518,21 @@ async function showAudit() {
 
 async function showTokens() {
   setNav("tokens"); clearInterval(timer);
-  const name = h("input", { placeholder: "e.g. backup-script", maxlength: "40" }), err = h("div", { class: "err" }), shown = h("div"), list = h("div");
+  const name = h("input", { placeholder: "e.g. backup-script", maxlength: "40" }), err = h("div", { class: "err" }), shown = h("div"), list = h("div"), scope = h("select", {}, h("option", { value: "" }, "Run commands"), h("option", { value: "enroll" }, "Only for adding machines (agents use it to install the Tether agent; it cannot run commands)"), h("option", { value: "read" }, "Only for reading Knowledge and Credentials entries (credentials show names only, never secret values)"), h("option", { value: "docs" }, "Only for writing Knowledge and Credentials entries (it cannot read secrets, run commands or reach machines)"));
   async function load() {
     const rows = await api("api/tokens");
-    list.replaceChildren(rows.length ? h("table", {}, h("tr", {}, ...["Name", "Created", "Last used", ""].map(x => h("th", {}, x))),
-      ...rows.map(t => h("tr", {}, h("td", {}, t.name), h("td", {}, when(t.created)), h("td", {}, t.lastUsed ? when(t.lastUsed) : "never"),
+    list.replaceChildren(rows.length ? h("table", {}, h("tr", {}, ...["Name", "Type", "Created", "Last used", ""].map(x => h("th", {}, x))),
+      ...rows.map(t => h("tr", {}, h("td", {}, t.name), h("td", {}, t.scope === "enroll" ? "Adding machines only" : t.scope === "docs" ? "Writing entries only" : t.scope === "read" ? "Reading entries only" : "Run commands"), h("td", {}, when(t.created)), h("td", {}, t.lastUsed ? when(t.lastUsed) : "never"),
         h("td", {}, h("button", { class: "link", onclick: async () => { if (confirm(`Revoke token "${t.name}"? Anything using it stops working.`)) { await api(`api/tokens/${t.id}/revoke`, {}); load(); } } }, "Revoke"))))) : h("p", { class: "mute" }, "No tokens yet."));
   }
   const form = h("form", { class: "card", style: "margin-bottom:12px" }, h("strong", {}, "New API token"),
     h("p", { class: "mute" }, "A token lets a program run commands on your machines (as the agent's user). Treat it like a root password. See docs/api-commands.md."),
-    h("label", {}, "Name"), name, err, h("button", { class: "primary", type: "submit" }, "Create token"), shown);
+    h("label", {}, "Name"), name, h("label", {}, "Type"), scope, err, h("button", { class: "primary", type: "submit" }, "Create token"), shown);
   form.onsubmit = async ev => {
     ev.preventDefault(); err.textContent = "";
     try {
-      const t = await api("api/tokens", { name: name.value });
-      shown.replaceChildren(h("p", { class: "mute" }, "Copy it now. It is shown once and cannot be looked up later:"), h("pre", {}, t.token)); name.value = ""; load();
+      const t = await api("api/tokens", { name: name.value, scope: scope.value });
+      shown.replaceChildren(h("p", { class: "mute" }, "Copy it now. It is shown once and cannot be looked up later:"), h("input", { readonly: "true", value: t.token, style: "width:100%;font-family:monospace", onclick: e => e.target.select(), onfocus: e => e.target.select() }), h("button", { type: "button", onclick: e => copyText(t.token, e.target) }, "Copy")); name.value = ""; load();
     } catch (e) { err.textContent = e.message; }
   };
   app.replaceChildren(h("div", { class: "bar-row" }, h("strong", {}, "API tokens")), form, h("div", { class: "card" }, list));

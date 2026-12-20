@@ -5,9 +5,9 @@
 A simple dashboard that shows all your computers and virtual machines on one web page, with live numbers and a way to run a command on any of them.
 
 ## What Tether is, and is not
-**Tether is** a small program you run on one computer (the **server**) plus an even smaller program you put on each computer you want to watch (an **agent**). You open the server's web page in a browser and see, for every machine: online or offline, CPU, memory and disk use, history charts for 30 days, hardware and software details, and a Commands tab to run a command on it. It also lists the VMs on your Proxmox, ESXi or Hyper-V hosts, shows waiting updates and installs them (Linux and Windows), shows Veeam backup results, groups machines by colour, and sends alerts to Telegram, ntfy, Discord, Slack, Teams, email or any webhook (machine offline, disk full, service down, certificate expiring, backup too old). Sign-in always needs a code from your phone; an optional read-only viewer login can look but not touch.
+**Tether is** a small program you run on one computer (the **server**) plus an even smaller program you put on each computer you want to watch (an **agent**). You open the server's web page in a browser and see, for every machine: online or offline, CPU, memory and disk use, history charts for 30 days, hardware and software details, and a Commands tab to run a command on it. It also lists the VMs on your Proxmox, ESXi, Hyper-V or KVM (libvirt) hosts and, if you add a second login, can start, stop, snapshot and change them on all four (every action asks for the VM's typed name and is logged; [what each login can do](docs/hypervisor-privileges.md)), runs Proxmox Community Scripts, shows waiting updates and installs them (Linux and Windows), shows Veeam backup results, groups machines by colour, and sends alerts to Telegram, ntfy, Discord, Slack, Teams, email or any webhook (machine offline, disk full, service down, certificate expiring, backup too old). Sign-in always needs a code from your phone; an optional read-only viewer login can look but not touch.
 
-**Tether is not** a remote-desktop program (it can open [RustDesk](docs/optional.md#rustdesk) for you if you run RustDesk yourself), not a full patch-management system (it installs waiting updates on a weekly schedule you set on the Updates page, but has no approval workflow), not a cloud service, and not made for many users or for the open internet without HTTPS. It is early software: it runs every day on one site, a fresh build from these docs was tested on Windows (server plus one agent), and its Proxmox support has not been tried on a real host yet. Expect rough edges and please report them.
+**Tether is not** a remote-desktop program (it can open [RustDesk](docs/optional.md#rustdesk) for you if you run RustDesk yourself), not a full patch-management system (it installs waiting updates on a weekly schedule you set on the Updates page, but has no approval workflow), not a cloud service, and not made for many users or for the open internet without HTTPS. It is early software: it runs every day on one site, a fresh build from these docs was tested on Windows (server plus one agent), and the hypervisor actions have been tried on a VMware simulator only, and Proxmox, Hyper-V and KVM support has not been tried on a real host yet. Expect rough edges and please report them.
 
 ## The picture
     Your browser  ---->  Tether SERVER  <----  AGENT on machine 1 (Linux)
@@ -23,6 +23,8 @@ A simple dashboard that shows all your computers and virtual machines on one web
     Tether does not carry any remote-desktop traffic.
 
 ## The pages
+The top bar has four sections: **Monitor** (Overview, Endpoints, Alerts), **Infrastructure** (Hosts, Storage, Network), **Maintain** (Updates, Backups, Scripts, Automations) and **Reference** (Knowledge, Links).
+
 | Page | What it does |
 |---|---|
 | **Overview** | One picture of everything: health, hosts, VMs and machines as cards you can arrange, with what needs attention. |
@@ -30,7 +32,7 @@ A simple dashboard that shows all your computers and virtual machines on one web
 | **Storage** | A NAS (Synology, TrueNAS, any SNMP device, a Linux host): drives, volumes, shared folders, packages. Read-only. [storage.md](docs/storage.md) |
 | **Network** | UniFi or OPNsense: devices, internet, clients. Read-only. [network.md](docs/network.md) |
 | **Updates** | Waiting updates on all machines, install now or on a weekly schedule. |
-| **Hosts** | Proxmox, ESXi or Hyper-V and their VMs. [hypervisors.md](docs/hypervisors.md) |
+| **Hosts** | Proxmox, ESXi, Hyper-V or KVM and their VMs, with tabs per host type (VMs, Health, Storage, Networks, Task log, Community Scripts) and optional VM actions. [hypervisors.md](docs/hypervisors.md), [what each login can do](docs/hypervisor-privileges.md) |
 | **Knowledge** | Your own notes per VM, app, network or backup. |
 | **Alerts** | What is firing, dismiss or bring back, and where notifications go ([optional.md](docs/optional.md)). |
 | **Automations** | Flow canvas: a trigger, then steps (run a script, notify, wait, if) wired together. [using.md](docs/using.md#automations) |
@@ -49,7 +51,7 @@ Do the **server** first (once), then the **agents** (one per machine). Each guid
 | Watch a Linux machine or LXC (64-bit Intel/AMD or ARM, systemd) | [docs/install/agent-linux.md](docs/install/agent-linux.md) |
 | Watch a Windows PC or server (64-bit) | [docs/install/agent-windows.md](docs/install/agent-windows.md) |
 | Machines with no agent (Alpine, 32-bit ARM, macOS, BSD/TrueNAS CORE, appliances) | [agent-linux.md](docs/install/agent-linux.md#machines-the-agent-does-not-run-on): watch them through the hypervisor |
-| See the VMs on Proxmox, ESXi or Hyper-V | [docs/hypervisors.md](docs/hypervisors.md) |
+| See and control the VMs on Proxmox, ESXi, Hyper-V or KVM | [docs/hypervisors.md](docs/hypervisors.md) |
 | Groups, short install line, /setup, hide a drive, patching, viewer login | [docs/using.md](docs/using.md) |
 | Notification channels, Veeam, RustDesk, Homepage (all optional) | [docs/optional.md](docs/optional.md) |
 | HTTPS behind a reverse proxy | [docs/https-npm.md](docs/https-npm.md) |

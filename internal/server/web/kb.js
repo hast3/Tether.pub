@@ -64,7 +64,7 @@ async function kbList(body, machine, machines) {
     try { all = await api("api/kb" + (machine ? "?machine=" + encodeURIComponent(machine) : "")); } catch (e) { body.replaceChildren(errBox(e)); return; }
     form.replaceChildren(); paint();
   }
-  q.oninput = () => all && paint();
+  q.oninput = cat.onchange = () => all && paint();
   body.replaceChildren(h("div", { class: "row kbtools", style: "margin-bottom:8px" }, q, cat, h("button", { class: "lbl", onclick: () => edit(null) }, ic("tool-duplicate", 16), "New note"), h("button", { class: "lbl", onclick: () => edit({ title: "Info: ", tags: "inventory", category: "VM", body: KB_INFO, machine, reviewed: 0 }, true) }, ic("applications", 16), "New VM / App info")), form, top, box);
   await load();
 }
