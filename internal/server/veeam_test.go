@@ -63,6 +63,14 @@ func TestVeeamStatus(t *testing.T) {
 	}
 	down = true // PowerShell fails: the Veeam machine itself alerts
 	s.pollVeeam()
+	for _, c := range s.veeamConds("V", "VEEAM-1", now0) {
+		if c.Kind == "veeam-api" && c.Firing {
+			t.Fatal("one failed read must not alert")
+		}
+	}
+	for i := 2; i <= missesToAlert; i++ {
+		s.pollVeeam() // failures in a row up to the limit
+	}
 	fired := false
 	for _, c := range s.veeamConds("V", "VEEAM-1", now0) {
 		fired = fired || c.Kind == "veeam-api" && c.Firing

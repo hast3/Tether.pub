@@ -28,6 +28,28 @@ body:has(main.wide) #subnav,body:has(.mgrid) #subnav{max-width:none}
 #subnav .pin .link{padding:2px 4px;min-height:0}
 #subnav .pin.on .link:last-child{color:var(--accent);font-weight:600}
 #subnav .pinbtn{font-size:13px;margin-left:6px}
+.labrow{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:stretch}
+.labrow:has(.labside[style*=block]){grid-template-columns:minmax(0,1fr) 340px}
+.labside{display:none;contain:size;overflow-y:auto;background:#060a12;border:1px solid var(--line);border-radius:10px;padding:10px}
+.labview{min-width:0}.labin{position:relative}
+@media(max-width:900px){.labrow:has(.labside[style*=block]){grid-template-columns:minmax(0,1fr)}.labside{contain:none}}
+/* Lab forms (create strain, help) flow on the page with the canvas hidden; one card style for every option in the game */
+.labin.form canvas{display:none!important}.labin.form>div{position:static!important;background:none!important;overflow:visible!important}
+.labin>div{padding:16px;box-sizing:border-box}.labin.form>div{padding:4px 0}
+.labtop{display:flex;align-items:center;justify-content:space-between;gap:8px}.labtop h2{margin:0;font-size:20px}.labtop b{font-size:16px}
+.labh{margin:16px 0 8px;font-size:12px;font-weight:bold;letter-spacing:1.5px;text-transform:uppercase;color:#9fb2d0}
+.labg{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));grid-auto-rows:1fr}
+.labg.g5{grid-template-columns:repeat(5,minmax(0,1fr))}.labg.g4{grid-template-columns:repeat(4,minmax(0,1fr))}.labg.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:900px){.labg.g5,.labg.g4,.labg.g3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.labg.g5,.labg.g4,.labg.g3{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto}}
+.labk{--k:var(--accent);display:flex;flex-direction:column;gap:4px;min-width:0;margin:0;padding:10px;border:1px solid #2a3a55;border-radius:8px;background:#0b1220;color:#dbe7ff;font:inherit;font-size:12px;line-height:1.4;text-align:left;white-space:normal}
+button.labk{cursor:pointer;height:auto;min-height:0}button.labk:hover{border-color:var(--k)}
+.labk.on{color:#dbe7ff;border-color:var(--k);box-shadow:inset 0 0 0 1px var(--k);background:color-mix(in srgb,var(--k) 14%,#0b1220)}
+.labk .hd{display:flex;align-items:center;gap:8px;min-height:28px}.labk .hd b{flex:1;font-size:14px;color:#fff}.labk .ic{font-size:20px;line-height:1;min-width:20px;text-align:center}
+.labk .tag{color:var(--k);font-weight:bold}.labk .ok,.labside .ok{color:var(--ok)}.labk .bad,.labside .bad{color:var(--bad)}.labk .mu,.labside .mu{color:#9fb2d0}
+.labside{font-size:12px}.labside>div>*+*{margin-top:6px}.labside .sub{font-weight:bold;font-size:13px;margin-top:12px}
+.labbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.labbar.end{justify-content:flex-end;margin-top:16px}.labbar.tabs button{flex:1}
+.labrow button{min-height:36px;font-size:13px}.labbar input{flex:1;min-width:160px;font-size:15px;margin:0}.labbar>*{height:40px;box-sizing:border-box}
 main{max-width:960px;margin:0 auto;padding:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}

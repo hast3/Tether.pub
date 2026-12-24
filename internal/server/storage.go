@@ -264,6 +264,17 @@ func storageConds(res storage.Result, errMsg string, limit int64) []cond {
 	return out
 }
 
+// pollConfirmed: one failed poll is not an alert (a NAS or controller drops a login now and then and answers the next
+// poll); missesToAlert in a row are. A good poll resets the count. Only the poll loop calls this.
+func (s *Server) pollConfirmed(key string, failed bool) bool {
+	if !failed {
+		delete(s.pollMiss, key)
+		return true
+	}
+	s.pollMiss[key]++
+	return s.pollMiss[key] >= missesToAlert
+}
+
 // pollStorage runs every few minutes from the background loop: asks each NAS and raises or clears its alerts.
 func (s *Server) pollStorage() {
 	limit := s.settingInt("disk_pct")
@@ -271,6 +282,9 @@ func (s *Server) pollStorage() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		res, err := s.stPoll(ctx, c)
 		cancel()
+		if !s.pollConfirmed("st:"+c.ID, err != nil) {
+			continue
+		}
 		msg := ""
 		if err != nil {
 			msg = err.Error()
@@ -300,3 +314,7 @@ func (s *Server) pollStorage() {
 		}
 	}
 }
+
+// missesToAlert: failed polls or checks in a row before "cannot be reached" raises an alert (NAS, network, Veeam, port and
+// certificate watches). Five keeps a flaky device from nagging; a real outage alerts after about five poll intervals.
+const missesToAlert = 5

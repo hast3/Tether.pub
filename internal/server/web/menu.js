@@ -10,6 +10,7 @@ const NAV_SECTIONS = [
   ["Infrastructure", [["hypervisors", NAV.hosts], ["storage", NAV.storage], ["network", NAV.network]]],
   ["Maintain", [["updates", "Updates"], ["backups", NAV.backups], ["scripts", "Scripts"], ["automations", "Automations"]]],
   ["Reference", [["kb", "Knowledge"], ["links", "Links"]]],
+  ["Lab", [["lab", "Lab Outbreak"]]],
 ];
 const PAGE_HELP = {
   overview: "Everything at a glance: what is healthy and what needs a look.",
@@ -24,6 +25,7 @@ const PAGE_HELP = {
   automations: "Flows that run by themselves: a trigger, then steps like run a script or send a message.",
   kb: "Your own notes about each server, app and network.",
   links: "Bookmarks to the web pages of your servers and apps.",
+  lab: "A game on your lab's names. Read-only, it never touches a machine.",
   audit: "Everything anyone changed or ran, newest first.",
   tokens: "Keys that let other programs read from or write to Tether.",
   about: "Tether's version, and Update now for the server itself.",
@@ -45,7 +47,7 @@ const MENU = [
 ];
 const menuOpen = on => document.body.classList.toggle("hmenu", on);
 
-const WIDE_PAGES = ["storage", "hypervisors", "backups", "network", "updates", "scripts", "alerts", "automations", "kb", "links", "audit"];
+const WIDE_PAGES = ["storage", "hypervisors", "backups", "network", "updates", "scripts", "alerts", "automations", "kb", "links", "audit", "lab"];
 function setNav(active) {
   headingAnim(active); // heading-anim.js: small animation beside the heading
   app.className = WIDE_PAGES.includes(active) ? "wide" : ""; // list and card pages use the full width; forms (settings, credentials, tokens, password) stay narrow
@@ -58,7 +60,7 @@ function setNav(active) {
   nav.replaceChildren(h("div", { id: "tabs", role: "tablist", "aria-label": "Sections" }, ...NAV_SECTIONS.map(s => tab(s === sec, s[0], () => go(s[1][0][0])))),
     h("button", { id: "moreBtn", class: "link lbl", "aria-label": "Menu", "aria-expanded": "false", onclick: e => { e.stopPropagation(); menuOpen(!document.body.classList.contains("hmenu")); } }, ic("menu", 22)));
   const sub = document.getElementById("subnav");
-  sub.replaceChildren(h("div", { class: "pins" }), sec ? h("div", { class: "subtabs", role: "tablist", "aria-label": sec[0] }, ...sec[1].map(([id, label]) => tab(id === active, label, () => go(id)))) : null,
+  sub.replaceChildren(h("div", { class: "pins" }), sec && sec[1].length > 1 ? h("div", { class: "subtabs", role: "tablist", "aria-label": sec[0] }, ...sec[1].map(([id, label]) => tab(id === active, label, () => go(id)))) : null,
     PAGE_HELP[active] ? h("div", { class: "pagehelp mute" }, PAGE_HELP[active], " ", h("button", { class: "link pinbtn" })) : null);
   drawPins(active);
   sub.querySelector(".subtabs .on")?.scrollIntoView({ inline: "center", block: "nearest" });

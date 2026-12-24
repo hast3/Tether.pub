@@ -62,7 +62,13 @@ func TestNetworkConnectionsAndAlerts(t *testing.T) {
 		t.Fatalf("want device offline + WAN down once each: %v", sent)
 	}
 	fn.err = context.DeadlineExceeded
-	s.pollNetwork()
+	s.pollNetwork() // one miss: no alert yet
+	if len(sent) != 2 {
+		t.Fatalf("a single failed poll must not alert: %v", sent)
+	}
+	for i := 1; i < missesToAlert; i++ {
+		s.pollNetwork()
+	}
 	if len(sent) != 3 || !strings.Contains(sent[2], "cannot be reached") {
 		t.Fatalf("unreachable must alert once: %v", sent)
 	}

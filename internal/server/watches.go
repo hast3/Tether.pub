@@ -131,15 +131,15 @@ func certExpiry(addr, host string) (int64, error) {
 	return certs[0].NotAfter.Unix(), nil
 }
 
-// watchConds turns one watch's last result into alert rules. A single failed check does not alert: two in a row do.
+// watchConds turns one watch's last result into alert rules. A few failed checks in a row do not alert: missesToAlert in a row do.
 func watchConds(w watch, st wstat, t int64) []cond {
 	addr := net.JoinHostPort(w.Host, strconv.Itoa(w.Port))
 	if w.Kind == "port" {
 		c := cond{Kind: "svc:" + w.ID, Label: "Service not answering", Known: true, Detail: addr + " answers"}
 		switch {
-		case st.fails >= 2:
+		case st.fails >= missesToAlert:
 			c.Firing, c.Detail = true, addr+": "+st.err
-		case st.fails == 1:
+		case st.fails > 0:
 			c.Known = false // one miss: wait for the next check
 		}
 		return []cond{c}
@@ -148,9 +148,9 @@ func watchConds(w watch, st wstat, t int64) []cond {
 		return nil
 	}
 	read := cond{Kind: "cert:" + w.ID + ":err", Label: "Certificate cannot be read", Known: true, Detail: addr + " certificate read"}
-	if st.fails >= 2 {
+	if st.fails >= missesToAlert {
 		read.Firing, read.Detail = true, addr+": "+st.err
-	} else if st.fails == 1 {
+	} else if st.fails > 0 {
 		read.Known = false
 	}
 	out := []cond{read}

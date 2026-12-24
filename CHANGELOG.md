@@ -1,5 +1,8 @@
 # Release notes
 
+## 0.2.84
+- "Cannot be reached" alerts now need five failed polls or checks in a row before a message goes out (NAS and network polls every 5 minutes, so about 25 minutes; Veeam every 15, or every minute while a job runs; watched ports and certificates likewise), so a device that drops a login or a check now and then no longer sends a "down" and "recovered" pair. A good answer resets the count, and after a failed read Tether keeps showing the last good status. The Veeam error now says how many bytes came back. Synology error 119 (session not accepted) is no longer reported as a permission problem.
+
 ## 0.2.83
 - About page no longer claims "Manual update only" when the updater simply has not reported in yet. The page used to decide once, from a heartbeat that had to be under 30 seconds old, so a server that had just started, or an updater being rebuilt, was shown as having no updater even though it then updated. Now a heartbeat under 3 minutes old counts as running, a missing or recent-but-stale one shows "Checking the updater...", and the manual wording only appears after 15 minutes of silence on a server that has been up for 3. The page rechecks every minute and changes by itself.
 

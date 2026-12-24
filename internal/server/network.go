@@ -288,6 +288,9 @@ func (s *Server) pollNetwork() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		res, err := s.nwPoll(ctx, c)
 		cancel()
+		if !s.pollConfirmed("nw:"+c.ID, err != nil) {
+			continue
+		}
 		msg := ""
 		if err != nil {
 			msg = err.Error()

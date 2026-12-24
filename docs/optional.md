@@ -12,7 +12,7 @@ Alerts go to the channels you add in Menu, Settings, **Notification channels**. 
 
 Tokens, passwords and webhook addresses are stored encrypted and never shown again. **Which alerts go where** picks the channels per alert type (machine offline, disk space, service down, certificate expiry, everything else). A message goes out once when a problem starts and once when it is fixed.
 
-**Watched services and certificates** (same page): a host and port that should answer (two failed checks in a row alert), or a TLS certificate that should not expire within N days (default 14 and 3). Tether checks from the server, so any reachable host works.
+**Watched services and certificates** (same page): a host and port that should answer (five failed checks in a row alert), or a TLS certificate that should not expire within N days (default 14 and 3). Tether checks from the server, so any reachable host works.
 
 An existing single Telegram setup (Settings or the `TETHER_TELEGRAM_*` values in `.env`) is copied once into a channel named "Telegram" on upgrade.
 

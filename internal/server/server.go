@@ -52,6 +52,7 @@ type Server struct {
 	wmu       sync.Mutex
 	npm       npmState // Nginx Proxy Manager read-only link (npm.go)
 	wstate    map[string]*wstat // last result of each watched service or certificate
+	pollMiss  map[string]int    // storage/network polls in a row that failed, by "st:id" / "nw:id" (poll loop only)
 	notify    func(string) string                            // replaces the Telegram send (tests)
 	hostID    string                                         // the machine whose agent runs on the server host (see sameHost)
 	hvNew     func(hv.Config) (hv.Provider, error)           // replaces hv.New (tests)
@@ -76,7 +77,7 @@ func New(dbPath string, secure bool) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{dir: filepath.Dir(dbPath), key: key, db: db, secure: secure, tickets: map[string]ticket{}, fails: map[string]*failure{}, liveState: map[string]*live{}, wstate: map[string]*wstat{}}
+	s := &Server{dir: filepath.Dir(dbPath), key: key, db: db, secure: secure, tickets: map[string]ticket{}, fails: map[string]*failure{}, liveState: map[string]*live{}, wstate: map[string]*wstat{}, pollMiss: map[string]int{}}
 	if err := s.bootstrapAdmin(); err != nil {
 		return nil, err
 	}

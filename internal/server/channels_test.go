@@ -284,7 +284,9 @@ func TestServiceDownAlertOnceThenRecovery(t *testing.T) {
 	if len(sent) != 0 {
 		t.Fatalf("alerted on a single miss: %v", sent)
 	}
-	s.checkWatches(now())
+	for i := 1; i < missesToAlert; i++ {
+		s.checkWatches(now()) // misses up to the limit
+	}
 	s.checkWatches(now()) // still down: no repeat
 	if len(sent) != 1 || !strings.Contains(sent[0], "Plex") || !strings.Contains(sent[0], "Service not answering") {
 		t.Fatalf("want one service alert, got %v", sent)

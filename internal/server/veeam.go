@@ -160,7 +160,7 @@ func veeamPoll(out string) (map[string]veeamItem, []veeamRepo, bool, error) {
 		}
 	}
 	if i < 0 || json.Unmarshal([]byte(out[i:]), &d) != nil {
-		return nil, nil, false, fmt.Errorf("Veeam PowerShell gave an answer Tether cannot read: %s", short(out, 100))
+		return nil, nil, false, fmt.Errorf("Veeam PowerShell gave an answer Tether cannot read (%d bytes, the agent keeps only 20000): %s", len(out), short(out, 100))
 	}
 	jobName := map[string]string{}
 	for _, j := range d.Jobs {
@@ -248,6 +248,10 @@ func (s *Server) pollVeeam() {
 		if out, err = read(id); err == nil {
 			d.items, d.repos, d.busy, err = veeamPoll(out)
 		}
+	}
+	if !s.pollConfirmed("veeam", err != nil) { // one failed read keeps the last good answer, like the NAS polls
+		log.Printf("veeam poll: one failed read ignored: %v", err)
+		return
 	}
 	if err != nil {
 		d.err = err.Error()

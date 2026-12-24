@@ -67,7 +67,9 @@ func synoError(code int) string {
 		return "Synology denied the login (permission, or blocked by its firewall or auto-block)"
 	case 403, 404, 406:
 		return "That Synology account needs a 2-step verification code, so Tether cannot sign in with it. Use an account without 2-step"
-	case 105, 119:
+	case 119:
+		return "The Synology did not accept the session it just gave (error 119, usually a one-off; Tether asks again)"
+	case 105:
 		return "That Synology account may not read storage. DSM only gives the storage data to an account in the Administrators group"
 	}
 	return fmt.Sprintf("the Synology returned error %d", code)

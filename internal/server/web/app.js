@@ -14,7 +14,7 @@ const go = r => location.hash === "#" + r ? route() : (location.hash = r);
 function route() {
   if (!authed) return;
   const [p, a, b] = location.hash.slice(1).split("/");
-  ({ overview: showOverview, alerts: showAlerts, scripts: showScripts, automations: showAutomations, hypervisors: showHypervisors, backups: showBackups, storage: showStorage, network: showNetwork, updates: showUpdates, kb: showKB, links: showLinks, links: showLinks, audit: showAudit, tokens: showTokens, password: showPassword, about: showAbout, credentials: () => showCredentials(a), settings: showSettings }[p] || (p === "machine" && a ? () => showMachine(a, b) : showMachines))();
+  ({ overview: showOverview, alerts: showAlerts, scripts: showScripts, automations: showAutomations, hypervisors: showHypervisors, backups: showBackups, storage: showStorage, network: showNetwork, updates: showUpdates, kb: showKB, links: showLinks, links: showLinks, audit: showAudit, tokens: showTokens, password: showPassword, about: showAbout, credentials: () => showCredentials(a), settings: showSettings, lab: showLab }[p] || (p === "machine" && a ? () => showMachine(a, b) : showMachines))();
 }
 addEventListener("hashchange", route);
 

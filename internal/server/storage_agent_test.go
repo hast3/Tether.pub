@@ -74,7 +74,13 @@ func TestStorageFromAgent(t *testing.T) {
 		t.Fatalf("healthy host sends nothing: %v", sent)
 	}
 	setAgent(nil)
-	s.pollStorage()
+	s.pollStorage() // one miss: no alert yet
+	if len(sent) != 0 {
+		t.Fatalf("a single failed poll must not alert: %v", sent)
+	}
+	for i := 1; i < missesToAlert; i++ {
+		s.pollStorage()
+	}
 	if len(sent) != 1 || !strings.Contains(sent[0], "cannot be reached") {
 		t.Fatalf("offline must raise the unreachable alert: %v", sent)
 	}
